@@ -55,4 +55,4 @@ window.globalSortType = 'adjWeighted';
 window.globalRatioId = '02';
 window.globalSortDirection = 'asc';
 window.resolveMonthCallback = null;
-window.useDynamicPace = false;
+window.useDynamicPace = true;

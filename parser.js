@@ -6,11 +6,16 @@ window.resolveMonth = function(month) {
 };
 
 window.detectRaceMonth = async function(d1Text) {
-    let is2yo = /2歳|２歳/.test(d1Text);
+    let topLinesText = d1Text.split('\n').slice(0, 40).join('\n');
+    let is2yo = /2歳|２歳/.test(topLinesText);
 
     let headerText = d1Text.split(/1R|2R|3R|4R|5R|6R|7R|8R|9R|10R|11R|12R/)[0];
     let mMatch = [...headerText.matchAll(/(\d{1,2})(?:\/|月)/g)].map(m => parseInt(m[1], 10));
     let uniqueMonths = [...new Set(mMatch)].filter(m => m >= 1 && m <= 12);
+    if (uniqueMonths.length === 0) {
+        let fallbackMatch = [...topLinesText.matchAll(/(\d{1,2})(?:\/|月)/g)].map(m => parseInt(m[1], 10));
+        uniqueMonths = [...new Set(fallbackMatch)].filter(m => m >= 1 && m <= 12);
+    }
 
     let raceMonth = null;
     if (is2yo && uniqueMonths.includes(9) && uniqueMonths.includes(10)) {
@@ -44,33 +49,52 @@ window.parseTarget = function(d1) {
         raceName: "",
         classRank: "F"
     };
+    let foundDist = false;
+    let foundWeightRule = false;
+    let foundLoc = false;
+
     for (let i = 0; i < lines.length; i++) {
         let line = lines[i];
-        let mDist = line.match(/(芝|ダ|ダート)(\d+)m/);
-        if (mDist) {
-            target.trackType = mDist[1].replace("ダート", "ダ");
-            target.distance = parseInt(mDist[2], 10);
-            if (line.includes("外")) target.trackDetail = "外";
-            else if (line.includes("内")) target.trackDetail = "内";
-            else target.trackDetail = "標準";
+        if (!foundDist) {
+            let mDist = line.match(/(芝|ダ|ダート)(?:\s*(?:外|内))?\s*(\d+)m/);
+            if (mDist) {
+                target.trackType = mDist[1].replace("ダート", "ダ");
+                target.distance = parseInt(mDist[2], 10);
+                if (line.includes("外")) target.trackDetail = "外";
+                else if (line.includes("内")) target.trackDetail = "内";
+                else target.trackDetail = "標準";
+                foundDist = true;
+            }
         }
-        if (line.includes("ハンデ")) target.weightRule = "ハンデ";
-        else if (line.includes("別定")) target.weightRule = "別定";
-        else if (line.includes("定量")) target.weightRule = "定量";
+        if (!foundWeightRule) {
+            if (line.includes("ハンデ")) {
+                target.weightRule = "ハンデ";
+                foundWeightRule = true;
+            } else if (line.includes("別定")) {
+                target.weightRule = "別定";
+                foundWeightRule = true;
+            } else if (line.includes("定量")) {
+                target.weightRule = "定量";
+                foundWeightRule = true;
+            }
+        }
         
-        let mLoc = line.match(/(\d+)回\s+([^\s]+)\s+\d+日目/);
-        if (mLoc && mLoc[2]) {
-            target.location = mLoc[2].replace("競馬", "");
+        if (!foundLoc) {
+            let mLoc = line.match(/(\d+)回\s+([^\s]+)\s+\d+日目/);
+            if (mLoc && mLoc[2]) {
+                target.location = mLoc[2].replace("競馬", "");
+                foundLoc = true;
+            }
         }
 
-        if (/^\d{1,2}R$/.test(line) && i + 2 < lines.length) {
+        if (!target.raceName && /^\d{1,2}R$/.test(line) && i + 2 < lines.length) {
             if (lines[i+2].includes("発走")) {
                 target.raceName = lines[i+1];
             }
         }
     }
     if (target.location === "不明") {
-         const locs = ["札幌","函館","福島","新潟","東京","中山","中京","京都","阪神","小倉","川崎","大井","船橋","浦和","盛岡","水沢","門別","園田","姫路","名古屋","笠松","高知","佐賀"];
+         const locs = ["札幌","函館","福島","新潟","東京","中山","中京","京都","阪神","小倉","川崎","大井","船橋","浦和","盛岡","水沢","門別","園田","姫路","名古屋","笠松","金沢","高知","佐賀"];
          let text = d1.replace(/\s+/g, "");
          for(let l of locs) {
              if (text.includes(l)) {
@@ -79,14 +103,20 @@ window.parseTarget = function(d1) {
              }
          }
     }
-    
-    if (/G1|Ｇ１|Jpn1|Ｊｐｎ１/i.test(d1)) target.classRank = "S";
-    else if (/G2|Ｇ２|Jpn2|Ｊｐｎ２|G3|Ｇ３|Jpn3|Ｊｐｎ３/i.test(d1)) target.classRank = "A";
-    else if (/OP|ＯＰ|L|Ｌ|リステッド/i.test(d1)) target.classRank = "B";
-    else if (/3勝|３勝|1600万|１６００万/.test(d1)) target.classRank = "C";
-    else if (/2勝|２勝|1000万|１０００万/.test(d1)) target.classRank = "D";
-    else if (/1勝|１勝|500万|５０0万/.test(d1)) target.classRank = "E";
-    else if (/新馬|未勝利/.test(d1)) target.classRank = "F";
+
+    const detectClassRank = (text) => {
+        if (/G1|Ｇ１|Jpn1|Ｊｐｎ１/i.test(text)) return "S";
+        if (/G2|Ｇ２|Jpn2|Ｊｐｎ２|G3|Ｇ３|Jpn3|Ｊｐｎ３/i.test(text)) return "A";
+        if (/(?:OP|ＯＰ|オープン|リステッド|\(L\)|（Ｌ）|\[L\]|［Ｌ］|(?:^|[\s\r\n(（])(?:L|Ｌ)(?:$|[\s\r\n)）]))/.test(text)) return "B";
+        if (/3勝|３勝|1600万|１６００万/.test(text)) return "C";
+        if (/2勝|２勝|1000万|１０００万/.test(text)) return "D";
+        if (/1勝|１勝|500万|５００万|５０0万/.test(text)) return "E";
+        if (/新馬|未勝利/.test(text)) return "F";
+        return null;
+    };
+
+    let headerClassText = lines.slice(0, 40).join('\n');
+    target.classRank = detectClassRank(headerClassText) || detectClassRank(d1) || "F";
 
     return target;
 };

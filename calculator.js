@@ -1,8 +1,9 @@
 window.extractHeaderInfo = function(headerArea, validHorseNames) {
     let horseName = "不明";
-    for (let n = 0; n < validHorseNames.length; n++) {
-        if (headerArea.indexOf(validHorseNames[n]) !== -1) {
-            horseName = validHorseNames[n];
+    let sortedHorseNames = [...validHorseNames].sort((a, b) => b.length - a.length);
+    for (let n = 0; n < sortedHorseNames.length; n++) {
+        if (headerArea.indexOf(sortedHorseNames[n]) !== -1) {
+            horseName = sortedHorseNames[n];
             break;
         }
     }
@@ -10,6 +11,21 @@ window.extractHeaderInfo = function(headerArea, validHorseNames) {
     let horseNo = "-";
     let regexNo = new RegExp("(?:^|\\n)\\s*(?:[枠]?\\d{1,2}\\s+)?(\\d{1,2})\\s*(?:\\r?\\n|\\s+)?" + window.ATV_MARK_PATTERN);
     let matchNo = headerArea.match(regexNo);
+    if (!matchNo && horseName !== "不明") {
+        let nameIdx = headerArea.indexOf(horseName);
+        if (nameIdx > 0) {
+            let beforeNameArea = headerArea.substring(0, nameIdx);
+            let fbTwoInline = beforeNameArea.match(/(?:^|\n)\s*\d{1,2}[ \t]+(\d{1,2})(?=\s*(?:\r?\n|$))/);
+            let fbTwoLines = beforeNameArea.match(/(?:^|\n)\s*\d{1,2}\r?\n\s*(\d{1,2})(?=\s*(?:\r?\n|$))/);
+            let fbSingle = beforeNameArea.match(/(?:^|\n)\s*(\d{1,2})(?=\s*(?:\r?\n|$))/);
+            if (fbTwoInline) matchNo = fbTwoInline;
+            else if (fbTwoLines) matchNo = fbTwoLines;
+            else if (fbSingle) {
+                let cand = parseInt(fbSingle[1], 10);
+                if (cand >= 1 && cand <= 18) matchNo = fbSingle;
+            }
+        }
+    }
     if (matchNo) horseNo = matchNo[1];
 
     let age = 4;
@@ -27,15 +43,15 @@ window.extractHeaderInfo = function(headerArea, validHorseNames) {
     let d1Element = document.getElementById('data1');
     if (d1Element && d1Element.value && horseName !== "不明") {
         let d1Text = d1Element.value;
-        let d1Regex = new RegExp(horseName + "[^\\r\\n]*\\s+(?:牝|牡|セ)\\d+\\s+(?:4[8-9]\\.[05]|5\\d\\.[05]|6[0-5]\\.[05])\\s*([☆△▲★◇])");
+        let d1Regex = new RegExp(horseName + "[\\s\\S]{0,40}?(?:牝|牡|セ)\\d+\\s+(?:4[8-9]\\.[05]|5\\d\\.[05]|6[0-5]\\.[05])\\s*([☆△▲★◇](?=[一-龥々ヶァ-ヴー]))?");
         let d1Match = d1Text.match(d1Regex);
-        if (d1Match) {
+        if (d1Match && d1Match[1]) {
             jockeyMark = d1Match[1];
         }
     }
 
     if (!jockeyMark) {
-        let markMatch = afterAgeArea.match(/[☆△▲★◇](?=[一-推])/);
+        let markMatch = afterAgeArea.match(/[☆△▲★◇](?=[一-龥々ヶァ-ヴー])/);
         if (markMatch) jockeyMark = markMatch[0];
     }
 
@@ -72,9 +88,11 @@ window.calculateRaceModifications = function(rawRaceData, baseWeight, age, targe
     let pastCourseData = { locFactor: 0.00, cFactor: 0.020, staminaPenalty: 1.00 };
     let tClassRank = target.classRank || "F";
 
-    if (target.location && target.location !== "不明" && pLoc !== "不明") {
+    if (target.location && target.location !== "不明") {
         targetCourseData = window.getCourseData(target.location, target.trackType, target.distance, tClassRank);
-        pastCourseData = window.getCourseData(pLoc, pTrack, pDist, pClassRank);
+        if (pLoc !== "不明") {
+            pastCourseData = window.getCourseData(pLoc, pTrack, pDist, pClassRank);
+        }
     } else if (pLoc !== "不明" && window.ATV_COURSE_MASTER[pLoc]) {
         try {
             pastCourseData = window.getCourseData(pLoc, pTrack, pDist, pClassRank);
@@ -157,8 +175,8 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
         let rDateMatch = rText.match(/(?:^|\n|\s)(\d{2}\/\d{2})/);
         let rDate = rDateMatch ? rDateMatch[1] : "不明";
 
-        let isOuter = /外/.test(rText);
-        let rTrackMatch = rText.match(/(芝|ダ)(\d+)/);
+        let isOuter = /(?:芝|ダ)\s*(?:外\s*\d+|\d+\s*m?\s*[\(（]?外)/.test(rText);
+        let rTrackMatch = rText.match(/(芝|ダ)(?:\s*(?:外|内))?\s*(\d+)/);
         if (!rTrackMatch) continue;
         let pTrack = rTrackMatch[1];
         let pDist = parseInt(rTrackMatch[2], 10);
@@ -167,15 +185,16 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
             continue;
         }
 
-        let condMatch = rText.match(/(良|稍|重|不)/);
+        let condNearDist = rText.match(/(?:(?:芝|ダ)[^\r\n]{0,15}?(良|稍|重|不)|(良|稍|重|不)[^\r\n]{0,10}?(?:芝|ダ)\s*\d+)/);
+        let condMatch = condNearDist ? [null, condNearDist[1] || condNearDist[2]] : (rText.match(/(?:^|[\s\r\n/])(良|稍|重|不)(?=$|[\s\r\n(（])/m) || rText.match(/(良|稍|重|不)/));
         let pCond = condMatch ? condMatch[1] : "良";
         
-        let pLocMatch = rText.match(/\d{2}\/\d{2}[\s\S]{1,20}?(東京|中山|京都|阪神|中京|小倉|新潟|福島|札幌|函館|盛岡|水沢|大井|船橋|川崎|浦和|門別|園田|名古屋|笠松|金沢|高知|佐賀|姫路)/);
+        let pLocMatch = rText.match(/\d{2}\/\d{2}[\s\S]{0,20}?(東京|中山|京都|阪神|中京|小倉|新潟|福島|札幌|函館|盛岡|水沢|大井|船橋|川崎|浦和|門別|園田|名古屋|笠松|金沢|高知|佐賀|姫路)/);
         let pLoc = pLocMatch ? pLocMatch[1] : "不明";
         let pwMatch = rText.match(/[\s\r\n](4[8-9]\.\d|5\d\.\d|6[0-5]\.\d)[\s\r\n]+\d{3}kg/);
         let pWeight = pwMatch ? parseFloat(pwMatch[1]) : baseWeight;
 
-        let f3Match = rText.match(/前[\s\S]*?([0-9\.]+|-+)([\s\S]*?)後[\s\S]*?([0-9\.]+|-+)/);
+        let f3Match = rText.match(/前[\s\r\n]*(\d{2,3}\.\d|[-－―ー]+)([\s\S]*?)後[\s\r\n]*(\d{2,3}\.\d|[-－―ー]+)/);
         if (!f3Match) {
             pastRaces.push({ idx: j, date: rDate, valid: false, reason: "タイム欠損" });
             continue;
@@ -194,10 +213,10 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
         let pClassRank = "F";
         if (/G1|Ｇ１|Jpn1|Ｊｐｎ１/i.test(rText)) pClassRank = "S";
         else if (/G2|Ｇ２|Jpn2|Ｊｐｎ２|G3|Ｇ３|Jpn3|Ｊｐｎ３/i.test(rText)) pClassRank = "A";
-        else if (/OP|ＯＰ|L|Ｌ|リステッド/i.test(rText)) pClassRank = "B";
+        else if (/(?:OP|ＯＰ|オープン|リステッド|\(L\)|（Ｌ）|\[L\]|［Ｌ］|(?:^|[\s\r\n(（])(?:L|Ｌ)(?:$|[\s\r\n)）]))/.test(rText)) pClassRank = "B";
         else if (/3勝|３勝|1600万|１６００万/.test(rText)) pClassRank = "C";
         else if (/2勝|２勝|1000万|１０００万/.test(rText)) pClassRank = "D";
-        else if (/1勝|１勝|500万|５０0万/.test(rText)) pClassRank = "E";
+        else if (/1勝|１勝|500万|５００万|５０0万/.test(rText)) pClassRank = "E";
         else if (/新馬|未勝利/.test(rText)) pClassRank = "F";
         let headMatch = rText.match(/(\d+)頭/);
         let horseCount = headMatch ? parseInt(headMatch[1]) : 0;
@@ -225,7 +244,7 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
         }
 
         let finalRank = null;
-        let rankMatch = rText.match(/(\d+)(?:着|[\s\t]+\d+頭)/);
+        let rankMatch = rText.match(/(?:^|[\s\r\n])(\d{1,2})(?:着|[\s\t]+\d+頭)/);
         if (rankMatch) {
             finalRank = parseInt(rankMatch[1], 10);
         }
@@ -501,6 +520,9 @@ window.calculateATV = function(horseBlocks, validHorseNames, target, ratio) {
         let extractedNames = results.map(r => r.horseName);
         let missingHorses = validHorseNames.filter(name => !extractedNames.includes(name));
         if (missingHorses.length > 0) auditErrors.push(`【抽出漏れ】出馬表に存在する以下の馬が抽出できませんでした: ${missingHorses.join(', ')}`);
+        if (validHorseNames.length === 0 || results.length === 0) {
+            auditErrors.push("【データ抽出エラー】出走馬データが抽出できませんでした。入力データ①・②の形式を確認してください。");
+        }
 
         results.forEach(h => {
             h.validATVs.forEach(r => {
@@ -586,8 +608,10 @@ window.analyzeWeightRule = function(results, target) {
     let actualWeights = [];
     let baseWeights = [];
 
+    const hasOlderHorses = results.some(h => h.age >= 4);
+
     const getAgeAllowance = (age, month, dist) => {
-        if (age !== 3 || !month || month < 6 || month > 12) return 0.0;
+        if (!hasOlderHorses || age !== 3 || !month || month < 6 || month > 12) return 0.0;
         let distCat = 0;
         if (dist < 1400) distCat = 0;
         else if (dist <= 1600) distCat = 1;

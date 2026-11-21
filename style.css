@@ -417,17 +417,36 @@ textarea.input-data {
 
 .summary-block .cond-container {
     margin-top: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 0;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 15px;
     font-size: 15px;
 }
 
 .summary-block .btn-pace-toggle {
-    padding: 6px 12px;
-    font-size: 12px;
+    padding: 3px 10px;
+    font-size: 13px;
     width: auto;
+    border-radius: 4px;
+    color: #ffffff;
+}
+
+.summary-block .btn-pace-toggle.pace-on {
+    background-color: #2980b9;
+}
+
+.summary-block .btn-pace-toggle.pace-on:hover {
+    background-color: #1f618d;
+}
+
+.summary-block .btn-pace-toggle.pace-off {
+    background-color: #95a5a6;
+}
+
+.summary-block .btn-pace-toggle.pace-off:hover {
+    background-color: #7f8c8d;
 }
 
 .pace-grid {
@@ -659,6 +678,22 @@ table th.col-passed {
     text-align: center;
     text-align-last: center;
     cursor: pointer;
+}
+
+.score-submit-btn {
+    padding: 6px 14px;
+    background-color: var(--primary-color);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.score-submit-btn:hover {
+    background-color: #1a252f;
 }
 
 .score-checkbox-label {

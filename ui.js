@@ -107,20 +107,14 @@ window.drawRulerLabels = function() {
 
 window.addEventListener('load', window.drawRulerLabels);
 
-window.renderSummaryBlockHTML = function(target, hasAuditIssues, weightText, paceLabel, paceStatusText, paceBtnText, allAuditErrors) {
+window.renderSummaryBlockHTML = function(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors) {
     return `
         <div class="summary-block">
             <h3>レース条件</h3>
             <div class="cond-container">
                 <span><b>条件:</b> ${target.distance}m / ${target.trackType}</span>
                 <span><b>基準斤量:</b> ${weightText} / ${target.location}</span>
-                <span><b>想定ペース:</b> <span class="match-highlight">${paceLabel}</span></span>
-                <span><b>反映ステータス:</b> <b>${paceStatusText}</b></span>
-            </div>
-            <div>
-                <button class="action-btn btn-load btn-pace-toggle" onclick="window.togglePaceMode()">
-                    ${paceBtnText}
-                </button>
+                <button class="action-btn btn-pace-toggle ${paceBtnClass}" onclick="window.togglePaceMode()" title="${paceTitle}">${paceBtnText}</button>
             </div>
         </div>
     `;
@@ -385,7 +379,11 @@ window.renderAvgRanking = function(ratioId) {
             <th class="sortable-header ${sortType === 'centralATV' ? 'active-sort' : ''}" onclick="window.handleHeaderClick('centralATV')" title="中央加重でソート">
                 中央加重<br><span class="sort-desc">(安定)</span>
                 ${sortType === 'centralATV' ? '<br><span class="sort-indicator">▼</span>' : ''}
-            </th></tr>`;
+            </th>`;
+    for (let j = 1; j <= data.maxDisplayRaces; j++) {
+        html += `<th>${j}走前</th>`;
+    }
+    html += `</tr>`;
     res.forEach((h) => {
         let awStyle = (h.adjWeighted !== null) ? (h.adjWeighted <= awThresh.t1 ? 'background-color: var(--bg-aw-1); border-color: var(--bd-aw-1); font-weight: bold; color: #111;' : (h.adjWeighted <= awThresh.t2 ? 'background-color: var(--bg-aw-2); border-color: var(--bd-aw-2);' : '')) : '';
         let acStyle = (h.adjCentral !== null) ? (h.adjCentral <= acThresh.t1 ? 'background-color: var(--bg-ac-1); border-color: var(--bd-ac-1); font-weight: bold; color: #111;' : (h.adjCentral <= acThresh.t2 ? 'background-color: var(--bg-ac-2); border-color: var(--bd-ac-2);' : '')) : '';
@@ -526,11 +524,15 @@ window.renderDetailedLog = function(ratioId) {
 };
 
 window.runScoreAnalysis = function() {
+    let thresholdEl = document.getElementById('scoreThreshold');
+    let resultContainer = document.getElementById('scoreResultContainer');
+    if (!thresholdEl || !resultContainer) return;
+
     let metrics = Array.from(document.querySelectorAll('.score-metric-cb:checked')).map(cb => cb.value);
-    let thresholdInput = document.getElementById('scoreThreshold').value;
+    let thresholdInput = thresholdEl.value;
     let selectedRatios = Array.from(document.querySelectorAll('.score-ratio-cb:checked')).map(cb => cb.value);
     if (metrics.length === 0 || selectedRatios.length === 0) {
-        document.getElementById('scoreResultContainer').innerHTML = "";
+        resultContainer.innerHTML = "";
         return;
     }
     
@@ -626,9 +628,10 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
 
 window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
     let weightText = "計算中...";
-    let paceLabel = target.predictedPace === "SLOW" ? "スローペース" : (target.predictedPace === "HIGH" ? "ハイペース" : "ミドルペース");
-    let paceBtnText = window.useDynamicPace ? "⏸ ペース判定をオフにする" : "⚡ ペース判定をオンにする";
-    let paceStatusText = window.useDynamicPace ? `反映中 (${paceLabel})` : "未反映 (一律ミドル処理)";
+    let paceLabel = target.predictedPace === "SLOW" ? "スロー" : (target.predictedPace === "HIGH" ? "ハイ" : "ミドル");
+    let paceBtnText = window.useDynamicPace ? `✓ ${paceLabel}` : `－ ${paceLabel}`;
+    let paceBtnClass = window.useDynamicPace ? "pace-on" : "pace-off";
+    let paceTitle = window.useDynamicPace ? `想定ペース: ${paceLabel}ペース (補正ON - クリックでOFF)` : `想定ペース: ${paceLabel}ペース (補正OFF / 一律ミドル - クリックでON)`;
 
     if (!hasAuditIssues) {
         let results03 = window.processedData['03']?.results || [];
@@ -640,7 +643,7 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
         }
     }
 
-    let resultHTML = window.renderSummaryBlockHTML(target, hasAuditIssues, weightText, paceLabel, paceStatusText, paceBtnText, allAuditErrors);
+    let resultHTML = window.renderSummaryBlockHTML(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors);
 
     if (!hasAuditIssues) {
         resultHTML += window.renderPaceBlockHTML(target);
@@ -703,8 +706,6 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
                             </ul>
                         </details>
                     </div>
-
-                    <p class="stop-msg-sub">下の検証用プロンプトをコピーし、AIに修正案をリクエストしてください。</p>
                 </div>
             </div>
         `;

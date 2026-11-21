@@ -36,6 +36,17 @@ window.saveProject = function() {
         if (location !== "不明" && raceNo && raceName) break;
     }
 
+    if (location === "不明") {
+        const locs = ["札幌","函館","福島","新潟","東京","中山","中京","京都","阪神","小倉","川崎","大井","船橋","浦和","盛岡","水沢","門別","園田","姫路","名古屋","笠松","金沢","高知","佐賀"];
+        let text = d1.replace(/\s+/g, "");
+        for (let l of locs) {
+            if (text.includes(l)) {
+                location = l;
+                break;
+            }
+        }
+    }
+
     let cleanRaceName = "";
     if (raceName) {
         cleanRaceName = raceName.replace(/[\\/:*?"<>|]/g, "").trim();
@@ -113,6 +124,40 @@ window.onload = function() {
     }
 };
 
+window.lastAnalysisContext = null;
+
+window.executeAnalysisCore = function(validHorseNames, target, horseBlocks) {
+    const ratios = [
+        { f: 0.0, b: 1.0, id: '00' },
+        { f: 0.1, b: 0.9, id: '01' },
+        { f: 0.2, b: 0.8, id: '02' },
+        { f: 0.3, b: 0.7, id: '03' },
+        { f: 0.4, b: 0.6, id: '04' },
+        { f: 0.5, b: 0.5, id: '05' }
+    ];
+
+    let globalHasAuditIssues = false;
+    let allAuditErrors = [];
+    window.processedData = {};
+
+    ratios.forEach(ratio => {
+        const data = window.calculateATV(horseBlocks, validHorseNames, target, ratio);
+        window.processedData[ratio.id] = { ...data, target };
+
+        if (data.auditErrors.length > 0 || data.auditWarnings.length > 0) {
+            globalHasAuditIssues = true;
+            data.auditErrors.forEach(err => {
+                if (!allAuditErrors.includes(err)) {
+                    allAuditErrors.push(err);
+                }
+            });
+        }
+    });
+
+    window.renderUI(target, globalHasAuditIssues, allAuditErrors);
+    window.switchRatio(window.globalRatioId);
+};
+
 window.runAnalysis = async function() {
     const d1 = document.getElementById('data1').value;
     const d2 = document.getElementById('data2').value;
@@ -128,9 +173,11 @@ window.runAnalysis = async function() {
     btn.innerText = "解析中...";
     resultArea.innerHTML = "";
     window.processedData = {};
+    window.lastAnalysisContext = null;
     window.globalSortType = 'adjWeighted'; 
     window.globalSortDirection = 'asc';
     window.globalRatioId = '02';
+    window.useDynamicPace = true;
 
     try {
         const monthData = await window.detectRaceMonth(d1);
@@ -155,34 +202,8 @@ window.runAnalysis = async function() {
                     target.predictedPace = window.analyzeRacePace(horseBlocks, validHorseNames, target);
                 }
 
-                const ratios = [
-                    { f: 0.0, b: 1.0, id: '00' },
-                    { f: 0.1, b: 0.9, id: '01' },
-                    { f: 0.2, b: 0.8, id: '02' },
-                    { f: 0.3, b: 0.7, id: '03' },
-                    { f: 0.4, b: 0.6, id: '04' },
-                    { f: 0.5, b: 0.5, id: '05' }
-                ];
-
-                let globalHasAuditIssues = false;
-                let allAuditErrors = [];
-
-                ratios.forEach(ratio => {
-                    const data = window.calculateATV(horseBlocks, validHorseNames, target, ratio);
-                    window.processedData[ratio.id] = { ...data, target };
-
-                    if (data.auditErrors.length > 0 || data.auditWarnings.length > 0) {
-                        globalHasAuditIssues = true;
-                        data.auditErrors.forEach(err => {
-                            if (!allAuditErrors.includes(err)) {
-                                allAuditErrors.push(err);
-                            }
-                        });
-                    }
-                });
-
-                window.renderUI(target, globalHasAuditIssues, allAuditErrors);
-                window.switchRatio(window.globalRatioId);
+                window.lastAnalysisContext = { validHorseNames, target, horseBlocks };
+                window.executeAnalysisCore(validHorseNames, target, horseBlocks);
 
             } catch (e) {
                 alert("エラーが発生しました: " + e.message);
@@ -236,5 +257,35 @@ window.handleHeaderClick = function(clickedSortType) {
 
 window.togglePaceMode = function() {
     window.useDynamicPace = !window.useDynamicPace;
-    window.runAnalysis();
+
+    if (window.lastAnalysisContext && window.processedData && window.processedData['02']) {
+        const prevRatioId = window.globalRatioId;
+        const prevSortType = window.globalSortType;
+        const prevSortDir = window.globalSortDirection;
+        const checkedMetrics = Array.from(document.querySelectorAll('.score-metric-cb:checked')).map(cb => cb.value);
+        const checkedRatios = Array.from(document.querySelectorAll('.score-ratio-cb:checked')).map(cb => cb.value);
+        const thresholdEl = document.getElementById('scoreThreshold');
+        const prevThreshold = thresholdEl ? thresholdEl.value : null;
+
+        const { validHorseNames, target, horseBlocks } = window.lastAnalysisContext;
+        window.globalSortType = prevSortType;
+        window.globalSortDirection = prevSortDir;
+        window.globalRatioId = prevRatioId;
+
+        window.executeAnalysisCore(validHorseNames, target, horseBlocks);
+
+        document.querySelectorAll('.score-metric-cb').forEach(cb => {
+            cb.checked = checkedMetrics.includes(cb.value);
+        });
+        document.querySelectorAll('.score-ratio-cb').forEach(cb => {
+            cb.checked = checkedRatios.includes(cb.value);
+        });
+        const newThresholdEl = document.getElementById('scoreThreshold');
+        if (newThresholdEl && prevThreshold !== null) {
+            newThresholdEl.value = prevThreshold;
+        }
+        window.runScoreAnalysis();
+    } else {
+        window.runAnalysis();
+    }
 };
