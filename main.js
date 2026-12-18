@@ -1,8 +1,14 @@
-window.ALLOWED_BM_ORIGIN = 'https://race.netkeiba.com';
+window.ALLOWED_BM_ORIGINS = [
+    'https://race.netkeiba.com',
+    'https://race.sp.netkeiba.com',
+    'https://nar.netkeiba.com',
+    'https://nar.sp.netkeiba.com'
+];
+window.ALLOWED_BM_ORIGIN = window.ALLOWED_BM_ORIGINS[0];
 window.legacyD1Raw = null;
 window.lastAnalysisContext = null;
 window.currentInputMode = 'legacy';
-window.isInitialFromBm = new URLSearchParams(location.search).get('from') === 'bm';
+window.isInitialFromBm = (new URLSearchParams(location.search).get('from') === 'bm') || /^#bm=/.test(location.hash || '');
 
 window.switchInputMode = function(mode) {
     const normalizedMode = (mode === 'json') ? 'json' : 'legacy';
@@ -467,11 +473,52 @@ window.togglePaceMode = function() {
 
 window.bmDataReceived = false;
 
+window.decodeBmHashPayload = function(hashStr) {
+    if (!hashStr || !/^#bm=/.test(hashStr)) return null;
+    try {
+        let b64 = hashStr.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) {
+            b64 += '=';
+        }
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+        }
+        const jsonStr = new TextDecoder('utf-8').decode(bytes);
+        const parsed = JSON.parse(jsonStr);
+        return window.isStructuredAtvData(parsed) ? parsed : null;
+    } catch (e) {
+        return null;
+    }
+};
+
+window.applyBookmarkletPayload = function(payload) {
+    if (window.bmDataReceived || !window.isStructuredAtvData(payload)) return false;
+    window.bmDataReceived = true;
+
+    window.switchInputMode('json');
+
+    const inputEl = document.getElementById('dataInput');
+    if (inputEl) {
+        inputEl.value = JSON.stringify(payload, null, 2);
+    }
+
+    if (new URLSearchParams(location.search).get('from') === 'bm' || /^#bm=/.test(location.hash || '')) {
+        try {
+            history.replaceState(null, '', location.pathname);
+        } catch (e) {
+        }
+    }
+
+    window.runAnalysis();
+    return true;
+};
+
 window.addEventListener('message', function(event) {
-    if (event.origin !== window.ALLOWED_BM_ORIGIN || !event.data) return;
+    if (!window.ALLOWED_BM_ORIGINS.includes(event.origin) || !event.data) return;
     if (event.data.type === 'ATV_DATA' && window.isStructuredAtvData(event.data.payload)) {
         if (window.bmDataReceived) return;
-        window.bmDataReceived = true;
 
         if (event.source) {
             try {
@@ -480,21 +527,7 @@ window.addEventListener('message', function(event) {
             }
         }
 
-        window.switchInputMode('json');
-
-        const inputEl = document.getElementById('dataInput');
-        if (inputEl) {
-            inputEl.value = JSON.stringify(event.data.payload, null, 2);
-        }
-
-        if (new URLSearchParams(location.search).get('from') === 'bm') {
-            try {
-                history.replaceState(null, '', location.pathname);
-            } catch (e) {
-            }
-        }
-
-        window.runAnalysis();
+        window.applyBookmarkletPayload(event.data.payload);
     }
 });
 
@@ -509,6 +542,20 @@ window.onload = function() {
         versionDisplay.innerHTML = `システムバージョン: v${window.SYSTEM_VERSION} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 10px;">(最終更新: ${window.LAST_UPDATED})</span>`;
     }
 
+    const hashPayload = window.decodeBmHashPayload(location.hash);
+    if (hashPayload) {
+        if (window.opener && !window.opener.closed) {
+            window.ALLOWED_BM_ORIGINS.forEach(origin => {
+                try {
+                    window.opener.postMessage({ type: 'ATV_ACK' }, origin);
+                } catch (e) {
+                }
+            });
+        }
+        window.applyBookmarkletPayload(hashPayload);
+        return;
+    }
+
     if (window.isInitialFromBm && window.opener) {
         let attempts = 0;
         const sendReady = () => {
@@ -517,11 +564,12 @@ window.onload = function() {
                 return;
             }
             attempts++;
-            try {
-                window.opener.postMessage({ type: 'ATV_READY' }, window.ALLOWED_BM_ORIGIN);
-            } catch (e) {
-                clearInterval(readyTimer);
-            }
+            window.ALLOWED_BM_ORIGINS.forEach(origin => {
+                try {
+                    window.opener.postMessage({ type: 'ATV_READY' }, origin);
+                } catch (e) {
+                }
+            });
         };
         sendReady();
         const readyTimer = setInterval(sendReady, 500);

@@ -602,10 +602,38 @@
         };
     }
 
+    function encodePayloadToBase64Url(jsonStr) {
+        var bytes = new TextEncoder().encode(jsonStr);
+        var bin = '';
+        var chunkSize = 8192;
+        for (var i = 0; i < bytes.length; i += chunkSize) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
     function sendToAnalyzer(payload) {
         var win = null;
         var timer = null;
         var done = false;
+        var jsonStr = JSON.stringify(payload);
+        var openUrl = TARGET_URL;
+
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(jsonStr).catch(function () {});
+            }
+        } catch (e) {
+        }
+
+        try {
+            var encoded = encodePayloadToBase64Url(jsonStr);
+            if (encoded && encoded.length <= 500000) {
+                openUrl = TARGET_URL + '#bm=' + encoded;
+            }
+        } catch (e) {
+            openUrl = TARGET_URL;
+        }
 
         function cleanup() {
             if (done) return;
@@ -628,7 +656,7 @@
         window.addEventListener('message', onMessage);
         timer = setTimeout(cleanup, 15000);
 
-        win = window.open(TARGET_URL, '_blank');
+        win = window.open(openUrl, '_blank');
         if (!win) {
             cleanup();
             alert('ポップアップがブロックされました。ブラウザのポップアップを許可して再実行してください。');
