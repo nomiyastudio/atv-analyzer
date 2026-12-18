@@ -41,8 +41,8 @@ window.extractHeaderInfo = function(headerArea, validHorseNames) {
 
     let jockeyMark = "";
     let d1Element = document.getElementById('data1');
-    if (d1Element && d1Element.value && horseName !== "不明") {
-        let d1Text = d1Element.value;
+    let d1Text = (d1Element && d1Element.value) ? d1Element.value : (window.legacyD1Raw || "");
+    if (d1Text && horseName !== "不明") {
         let d1Regex = new RegExp(horseName + "[\\s\\S]{0,40}?(?:牝|牡|セ)\\d+\\s+(?:4[8-9]\\.[05]|5\\d\\.[05]|6[0-5]\\.[05])\\s*([☆△▲★◇](?=[一-龥々ヶァ-ヴー]))?");
         let d1Match = d1Text.match(d1Regex);
         if (d1Match && d1Match[1]) {
@@ -163,6 +163,25 @@ window.calculateRaceModifications = function(rawRaceData, baseWeight, age, targe
     };
 };
 
+window.calcPastBaseTime = function(f3Front, f3Back, pLoc, pDist, pTrack, pClassRank, ratio) {
+    if (isNaN(f3Front) || f3Front === null) {
+        let jraLocs = ["東京", "中山", "阪神", "京都", "中京", "新潟", "福島", "小倉", "札幌", "函館"];
+        let isJra = jraLocs.includes(pLoc);
+        let factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.NAR.DEFAULT;
+        if (isJra) {
+            let distCat = pDist < 1400 ? "SHORT" : (pDist < 2000 ? "MIDDLE" : "LONG");
+            let trackCat = pTrack === "芝" ? "TURF" : "DIRT";
+            factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.JRA[trackCat][distCat];
+        } else {
+            if (pClassRank === "S" || pClassRank === "A") {
+                factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.NAR.GRADE;
+            }
+        }
+        return f3Back * factor;
+    }
+    return (f3Front * ratio.f) + (f3Back * ratio.b);
+};
+
 window.processPastRaces = function(races, baseWeight, age, target, ratio) {
     let pastRaces = [];
     let validATVs = [];
@@ -254,25 +273,8 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
             passedCount = corner4Pos - finalRank;
         }
 
-        let baseTime = 0;
         let f3Front = parseFloat(f3FrontStr);
-        if (isNaN(f3Front)) {
-            let jraLocs = ["東京", "中山", "阪神", "京都", "中京", "新潟", "福島", "小倉", "札幌", "函館"];
-            let isJra = jraLocs.includes(pLoc);
-            let factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.NAR.DEFAULT;
-            if (isJra) {
-                let distCat = pDist < 1400 ? "SHORT" : (pDist < 2000 ? "MIDDLE" : "LONG");
-                let trackCat = pTrack === "芝" ? "TURF" : "DIRT";
-                factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.JRA[trackCat][distCat];
-            } else {
-                if (pClassRank === "S" || pClassRank === "A") {
-                    factor = window.ATV_CONFIG.LAP_FALLBACK_MATRIX.NAR.GRADE;
-                }
-            }
-            baseTime = f3Back * factor;
-        } else {
-            baseTime = (f3Front * ratio.f) + (f3Back * ratio.b);
-        }
+        let baseTime = window.calcPastBaseTime(f3Front, f3Back, pLoc, pDist, pTrack, pClassRank, ratio);
 
         let rawRaceData = {
             idx: j, date: rDate, pLoc, pTrack, pDist, pCond, pWeight,
@@ -413,19 +415,296 @@ window.calcAggregateATVs = function(validATVs, avgPosRatio, cFactor, target) {
     return { weightedATV, centralATV, adjCentral, adjWeighted, centralAdopted, centralOutliers };
 };
 
+window.formatIntervalHtml = function(intervalText) {
+    let cleanText = (intervalText || "").replace(/\s+/g, '');
+    let m = cleanText.match(/(連闘|中\d+週|休\d+月|休半年|半年休)/);
+    if (!m) return "-";
+    let text = m[1];
+    let isHard = /連闘|中1週|中2週/.test(text);
+    let color = isHard ? "#e74c3c" : "#555";
+    let fw = isHard ? "bold" : "normal";
+    let bd = isHard ? `border:1px solid #e74c3c; background-color:#fdedec;` : `border:1px solid transparent;`;
+    return `<span style="font-size:11px; color:${color}; font-weight:${fw}; ${bd} padding:2px 4px; border-radius:4px; display:inline-block;">${text}</span>`;
+};
+
 window.calcInterval = function(headerArea, pastRaces, target) {
-    let intervalHtml = "-";
     let intervalMatch = headerArea.match(/(連闘|中\s*\d+\s*週|休\s*\d+\s*月|休\s*半年|半年\s*休)/);
-    
-    if (intervalMatch) {
-        let intervalText = intervalMatch[1].replace(/\s+/g, '');
-        let isHard = /連闘|中1週|中2週/.test(intervalText);
-        let color = isHard ? "#e74c3c" : "#555";
-        let fw = isHard ? "bold" : "normal";
-        let bd = isHard ? `border:1px solid #e74c3c; background-color:#fdedec;` : `border:1px solid transparent;`;
-        intervalHtml = `<span style="font-size:11px; color:${color}; font-weight:${fw}; ${bd} padding:2px 4px; border-radius:4px; display:inline-block;">${intervalText}</span>`;
+    return intervalMatch ? window.formatIntervalHtml(intervalMatch[1]) : "-";
+};
+
+window.applyAtvRankings = function(results) {
+    const applyRanking = (sortKey, rankKey) => {
+        let sorted = [...results].sort((a, b) => {
+            let valA = a[sortKey]; let valB = b[sortKey];
+            if (valA === null && valB === null) return 0;
+            if (valA === null) return 1;
+            if (valB === null) return -1;
+            if (valA !== valB) return valA - valB;
+            for (let i = 0; i < a.validATVs.length || i < b.validATVs.length; i++) {
+                let atvA = a.validATVs.length > i ? a.validATVs[i].atv : Infinity;
+                let atvB = b.validATVs.length > i ? b.validATVs[i].atv : Infinity;
+                if (atvA !== atvB) return atvA - atvB;
+            }
+            let aNo = parseInt(a.horseNo, 10); let bNo = parseInt(b.horseNo, 10);
+            if (isNaN(aNo)) aNo = 999; if (isNaN(bNo)) bNo = 999;
+            if (aNo !== bNo) return aNo - bNo;
+            return a.horseId.localeCompare(b.horseId);
+        });
+        sorted.forEach((item, index) => {
+            item[rankKey] = item[sortKey] !== null ? (index + 1) : "-";
+        });
+        return sorted;
+    };
+
+    applyRanking('weightedATV', 'weightedRank');
+    let centralSorted = applyRanking('centralATV', 'centralRank');
+    applyRanking('adjCentral', 'adjCentralRank');
+    applyRanking('adjWeighted', 'adjWeightedRank');
+    return centralSorted;
+};
+
+window.detectPrefix = function(obj, pattern) {
+    if (!obj || typeof obj !== 'object') return '';
+    let keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i++) {
+        let m = keys[i].match(pattern);
+        if (m) return m[1];
     }
-    return intervalHtml;
+    return '';
+};
+
+window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target, ratio) {
+    let pastRaceList = [];
+    let validATVs = [];
+    let localMax = 0;
+    let list = Array.isArray(pastRaces) ? pastRaces : [];
+
+    for (let j = 0; j < list.length; j++) {
+        let p = list[j];
+        let pp = window.detectPrefix(p, /^(H\d+_P\d+)_/);
+        if (!pp) continue;
+
+        let runIdx = p[pp + '_RunIndex'] || (j + 1);
+        if (runIdx > localMax) localMax = runIdx;
+
+        let rDate = p[pp + '_RaceDate'] || "不明";
+        let pTrack = p[pp + '_TrackType'];
+        let pDist = p[pp + '_Distance'];
+        if (!pTrack || !pDist) continue;
+
+        if (pTrack !== target.trackType) {
+            pastRaceList.push({ idx: runIdx, date: rDate, valid: false, reason: "馬場不一致" });
+            continue;
+        }
+
+        let f3BackRaw = p[pp + '_Back3F'];
+        let f3Back = (f3BackRaw !== null && f3BackRaw !== undefined) ? parseFloat(f3BackRaw) : NaN;
+        if (isNaN(f3Back)) {
+            pastRaceList.push({ idx: runIdx, date: rDate, valid: false, reason: "後3F欠損" });
+            continue;
+        }
+
+        let f3FrontRaw = p[pp + '_Front3F'];
+        let f3Front = (f3FrontRaw !== null && f3FrontRaw !== undefined) ? parseFloat(f3FrontRaw) : NaN;
+        let f3FrontStr = isNaN(f3Front) ? "-" : f3Front.toFixed(1);
+        let f3BackStr = f3Back.toFixed(1);
+
+        let pCond = p[pp + '_SurfaceCond'] || "良";
+        let pLoc = p[pp + '_Location'] || "不明";
+        let pWeightRaw = p[pp + '_CarriedWeight'];
+        let pWeight = (pWeightRaw !== null && pWeightRaw !== undefined && !isNaN(parseFloat(pWeightRaw))) ? parseFloat(pWeightRaw) : baseWeight;
+        let isOuter = Boolean(p[pp + '_IsOuter']);
+        let pClassRank = p[pp + '_ClassRank'] || "F";
+
+        let horseCount = p[pp + '_HorseCount'] || 0;
+        let corners = Array.isArray(p[pp + '_Corners']) ? p[pp + '_Corners'] : [];
+        let posRatio = null;
+        let hadLead = false;
+        let corner4Pos = null;
+
+        if (horseCount > 0 && corners.length > 0) {
+            let targetPos = null;
+            if (corners.length === 4) {
+                targetPos = (corners[1] + corners[2]) / 2;
+            } else if (corners.length === 3) {
+                targetPos = (corners[0] + corners[1]) / 2;
+            } else {
+                targetPos = corners[0];
+            }
+            posRatio = targetPos / horseCount;
+            corner4Pos = corners[corners.length - 1];
+            hadLead = corners.some(pos => pos === 1);
+        }
+
+        let finalRankRaw = p[pp + '_FinishRank'];
+        let finalRank = (finalRankRaw !== null && finalRankRaw !== undefined && !isNaN(parseInt(finalRankRaw, 10))) ? parseInt(finalRankRaw, 10) : null;
+        let passedCount = (corner4Pos !== null && finalRank !== null) ? (corner4Pos - finalRank) : null;
+
+        let baseTime = window.calcPastBaseTime(f3Front, f3Back, pLoc, pDist, pTrack, pClassRank, ratio);
+
+        let rawRaceData = {
+            idx: runIdx, date: rDate, pLoc, pTrack, pDist, pCond, pWeight,
+            f3FrontStr, f3BackStr, posRatio, hadLead, isOuter, passedCount, baseTime, pClassRank
+        };
+        let currentRaceData = window.calculateRaceModifications(rawRaceData, baseWeight, age, target);
+
+        pastRaceList.push(currentRaceData);
+        validATVs.push(currentRaceData);
+    }
+
+    return { pastRaces: pastRaceList, validATVs, localMax };
+};
+
+window.calculateATVFromStructured = function(horses, target, ratio) {
+    let results = [];
+    let maxRacesIdx = 0;
+    let auditErrors = [];
+    let auditWarnings = [];
+
+    try {
+        let targetCourseData = { ratioId: "02", locFactor: 0.00, cFactor: 0.020, staminaPenalty: 1.00 };
+        let tClassRank = target.classRank || "F";
+        if (target.location && target.location !== "不明") {
+            try {
+                targetCourseData = window.getCourseData(target.location, target.trackType, target.distance, tClassRank);
+            } catch (e) {
+            }
+        }
+        const cFactor = targetCourseData.cFactor;
+
+        let list = Array.isArray(horses) ? horses : [];
+        let activeCount = 0;
+        for (let i = 0; i < list.length; i++) {
+            let h = list[i];
+            let hp = window.detectPrefix(h, /^(H\d+)_/);
+            if (!hp) continue;
+            if (h[hp + '_IsScratched']) continue;
+
+            activeCount++;
+            let horseId = "h_" + String(i).padStart(2, '0');
+            let horseNoRaw = h[hp + '_HorseNo'];
+            let horseNo = (horseNoRaw !== null && horseNoRaw !== undefined && horseNoRaw !== "") ? String(horseNoRaw) : "-";
+            let horseName = h[hp + '_HorseName'] || "不明";
+            let age = (h[hp + '_Age'] !== null && h[hp + '_Age'] !== undefined) ? h[hp + '_Age'] : 4;
+            let baseWeight = (h[hp + '_CarriedWeight'] !== null && h[hp + '_CarriedWeight'] !== undefined) ? parseFloat(h[hp + '_CarriedWeight']) : 55.0;
+            let sex = h[hp + '_Sex'] || "牡";
+            let jockeyMark = h[hp + '_JockeyMark'] || "";
+            let intervalText = h[hp + '_RaceInterval'] || "";
+            let pastRacesInput = h[hp + '_PastRaces'] || [];
+
+            let raceData = window.processStructuredPastRaces(pastRacesInput, baseWeight, age, target, ratio);
+            if (raceData.localMax > maxRacesIdx) maxRacesIdx = raceData.localMax;
+
+            let turfData = window.checkTurfSpecialist(raceData.validATVs, target);
+            let paceData = window.calcPaceAndStyle(raceData.validATVs);
+            let aggData = window.calcAggregateATVs(raceData.validATVs, paceData.avgPosRatio, cFactor, target);
+            let intervalHtml = window.formatIntervalHtml(intervalText);
+
+            results.push({
+                horseId: horseId,
+                horseNo: horseNo,
+                horseName: horseName,
+                age: age,
+                currentWeight: baseWeight,
+                sex: sex,
+                jockeyMark: jockeyMark,
+                pastRaces: raceData.pastRaces,
+                weightedATV: aggData.weightedATV,
+                centralATV: aggData.centralATV,
+                adjCentral: aggData.adjCentral,
+                adjWeighted: aggData.adjWeighted,
+                validCount: raceData.validATVs.length,
+                validATVs: raceData.validATVs,
+                centralAdopted: aggData.centralAdopted,
+                centralOutliers: aggData.centralOutliers,
+                onlyYoshiba: false,
+                onlyNoshiba: turfData.onlyNoshiba,
+                styleClass: paceData.styleClass,
+                styleName: paceData.styleName,
+                avgPosRatio: paceData.avgPosRatio,
+                avgPassedCount: paceData.avgPassedCount,
+                intervalHtml: intervalHtml
+            });
+        }
+
+        let centralSorted = window.applyAtvRankings(results);
+
+        if (activeCount === 0 || results.length === 0) {
+            auditErrors.push("【データ抽出エラー】出走馬データが抽出できませんでした。入力JSONデータを確認してください。");
+        }
+
+        results.forEach(h => {
+            h.validATVs.forEach(r => {
+                if (isNaN(r.atv) || r.atv <= 0 || r.atv > 100) {
+                    auditErrors.push(`【異常値】${h.horseName}の${r.idx}走前: ATV異常 (${r.atv})`);
+                }
+            });
+        });
+        for (let i = 0; i < centralSorted.length - 1; i++) {
+            let valA = (centralSorted[i].centralATV !== null) ? centralSorted[i].centralATV : Infinity;
+            let valB = (centralSorted[i + 1].centralATV !== null) ? centralSorted[i + 1].centralATV : Infinity;
+            if (valA > valB) {
+                auditErrors.push(`【ソート異常】${centralSorted[i].horseName}(${valA}) が ${centralSorted[i + 1].horseName}(${valB}) より上位です。`);
+                break;
+            }
+        }
+    } catch (e) {
+        auditErrors.push(e.message);
+    }
+
+    return {
+        results,
+        maxDisplayRaces: Math.max(5, maxRacesIdx),
+        auditErrors,
+        auditWarnings
+    };
+};
+
+window.analyzeRacePaceFromStructured = function(horses, target) {
+    let totalHorses = 0;
+    let nigeCount = 0;
+    let senkoCount = 0;
+
+    const dummyTarget = {
+        trackType: (target && target.trackType) ? target.trackType : "芝",
+        distance: 1600,
+        raceMonth: 11
+    };
+    const dummyRatio = { f: 0.5, b: 0.5 };
+
+    let list = Array.isArray(horses) ? horses : [];
+    for (let i = 0; i < list.length; i++) {
+        let h = list[i];
+        let hp = window.detectPrefix(h, /^(H\d+)_/);
+        if (!hp || h[hp + '_IsScratched']) continue;
+
+        totalHorses++;
+        let age = (h[hp + '_Age'] !== null && h[hp + '_Age'] !== undefined) ? h[hp + '_Age'] : 4;
+        let baseWeight = (h[hp + '_CarriedWeight'] !== null && h[hp + '_CarriedWeight'] !== undefined) ? parseFloat(h[hp + '_CarriedWeight']) : 55.0;
+        let pastRacesInput = h[hp + '_PastRaces'] || [];
+
+        try {
+            let raceData = window.processStructuredPastRaces(pastRacesInput, baseWeight, age, dummyTarget, dummyRatio);
+            let paceData = window.calcPaceAndStyle(raceData.validATVs);
+            if (paceData.styleClass === 1) {
+                nigeCount++;
+            } else if (paceData.styleClass === 2) {
+                senkoCount++;
+            }
+        } catch (e) {
+            totalHorses--;
+            continue;
+        }
+    }
+
+    let frontRatio = totalHorses > 0 ? (nigeCount + senkoCount) / totalHorses : 0;
+    let pace = "MIDDLE";
+    if (nigeCount <= 1 && frontRatio < 0.30) {
+        pace = "SLOW";
+    } else if (nigeCount >= 3 || frontRatio >= 0.60) {
+        pace = "HIGH";
+    }
+    return pace;
 };
 
 window.calculateATV = function(horseBlocks, validHorseNames, target, ratio) {
@@ -444,29 +723,6 @@ window.calculateATV = function(horseBlocks, validHorseNames, target, ratio) {
             }
         }
         const cFactor = targetCourseData.cFactor;
-
-        const applyRanking = (sortKey, rankKey) => {
-            let sorted = [...results].sort((a, b) => {
-                let valA = a[sortKey]; let valB = b[sortKey];
-                if (valA === null && valB === null) return 0;
-                if (valA === null) return 1; 
-                if (valB === null) return -1;
-                if (valA !== valB) return valA - valB;
-                for(let i=0; i<a.validATVs.length || i<b.validATVs.length; i++) {
-                    let atvA = a.validATVs.length > i ? a.validATVs[i].atv : Infinity;
-                    let atvB = b.validATVs.length > i ? b.validATVs[i].atv : Infinity;
-                    if(atvA !== atvB) return atvA - atvB;
-                }
-                let aNo = parseInt(a.horseNo); let bNo = parseInt(b.horseNo);
-                if (isNaN(aNo)) aNo = 999; if (isNaN(bNo)) bNo = 999;
-                if (aNo !== bNo) return aNo - bNo;
-                return a.horseId.localeCompare(b.horseId);
-            });
-            sorted.forEach((item, index) => {
-                item[rankKey] = item[sortKey] !== null ? (index + 1) : "-";
-            });
-            return sorted;
-        };
 
         for (let i = 0; i < horseBlocks.length; i++) {
             let block = horseBlocks[i];
@@ -512,10 +768,7 @@ window.calculateATV = function(horseBlocks, validHorseNames, target, ratio) {
             });
         }
 
-        applyRanking('weightedATV', 'weightedRank');
-        let centralSorted = applyRanking('centralATV', 'centralRank');
-        applyRanking('adjCentral', 'adjCentralRank');
-        applyRanking('adjWeighted', 'adjWeightedRank');
+        let centralSorted = window.applyAtvRankings(results);
 
         let extractedNames = results.map(r => r.horseName);
         let missingHorses = validHorseNames.filter(name => !extractedNames.includes(name));

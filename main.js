@@ -1,26 +1,24 @@
-window.saveProject = function() {
-    const d1 = document.getElementById('data1').value;
-    const d2 = document.getElementById('data2').value;
+window.ALLOWED_BM_ORIGIN = 'https://race.netkeiba.com';
+window.legacyD1Raw = null;
+window.lastAnalysisContext = null;
 
-    if (!d1 || !d2) {
-        alert("保存するデータ（入力欄）が不足しています。");
-        return;
-    }
+window.isStructuredAtvData = function(obj) {
+    return Boolean(obj && typeof obj === 'object' && obj.Schema === 'atv_v1' && obj.Race && Array.isArray(obj.Horses));
+};
 
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const dateStr = `${yyyy}${mm}${dd}`;
+window.isLegacyAtvData = function(obj) {
+    return Boolean(obj && typeof obj === 'object' && typeof obj.d1_raw === 'string' && typeof obj.d2_raw === 'string');
+};
 
+window.extractLegacyFileMeta = function(d1) {
     let location = "不明";
     let raceNo = "";
     let raceName = "";
-    
-    const lines = d1.split('\n').map(l => l.trim());
+
+    const lines = (d1 || "").split('\n').map(l => l.trim());
     for (let i = 0; i < lines.length; i++) {
         let line = lines[i];
-        
+
         let mLoc = line.match(/(\d+)回\s+([^\s]+)\s+\d+日目/);
         if (mLoc && mLoc[2]) {
             location = mLoc[2].replace("競馬", "");
@@ -29,16 +27,16 @@ window.saveProject = function() {
         let mNo = line.match(/^(\d{1,2})R$/);
         if (mNo) {
             raceNo = mNo[1].padStart(2, '0') + "R";
-            if (i + 2 < lines.length && lines[i+2].includes("発走")) {
-                raceName = lines[i+1];
+            if (i + 2 < lines.length && lines[i + 2].includes("発走")) {
+                raceName = lines[i + 1];
             }
         }
         if (location !== "不明" && raceNo && raceName) break;
     }
 
     if (location === "不明") {
-        const locs = ["札幌","函館","福島","新潟","東京","中山","中京","京都","阪神","小倉","川崎","大井","船橋","浦和","盛岡","水沢","門別","園田","姫路","名古屋","笠松","金沢","高知","佐賀"];
-        let text = d1.replace(/\s+/g, "");
+        const locs = ["札幌", "函館", "福島", "新潟", "東京", "中山", "中京", "京都", "阪神", "小倉", "川崎", "大井", "船橋", "浦和", "盛岡", "水沢", "門別", "園田", "姫路", "名古屋", "笠松", "金沢", "高知", "佐賀"];
+        let text = (d1 || "").replace(/\s+/g, "");
         for (let l of locs) {
             if (text.includes(l)) {
                 location = l;
@@ -47,6 +45,10 @@ window.saveProject = function() {
         }
     }
 
+    return { location, raceNo, raceName };
+};
+
+window.buildProjectFileName = function(location, raceNo, raceName, dateStr) {
     let cleanRaceName = "";
     if (raceName) {
         cleanRaceName = raceName.replace(/[\\/:*?"<>|]/g, "").trim();
@@ -54,25 +56,61 @@ window.saveProject = function() {
             cleanRaceName = cleanRaceName.substring(0, 10);
         }
     }
+    let cleanRaceNo = "";
+    if (raceNo) {
+        let mNo = String(raceNo).match(/^(\d{1,2})R?$/);
+        cleanRaceNo = mNo ? mNo[1].padStart(2, '0') + "R" : String(raceNo).trim();
+    }
 
-    let fileNameParts = ["ATV", location];
-    if (raceNo) fileNameParts.push(raceNo);
+    let fileNameParts = ["ATV", location || "不明"];
+    if (cleanRaceNo) fileNameParts.push(cleanRaceNo);
     if (cleanRaceName) fileNameParts.push(cleanRaceName);
     fileNameParts.push(dateStr);
 
-    const fileName = fileNameParts.join("_") + ".json";
+    return fileNameParts.join("_") + ".json";
+};
 
-    const projectData = {
-        d1_raw: d1,
-        d2_raw: d2,
-        race_info: `${location}${raceNo}${cleanRaceName ? ' ' + cleanRaceName : ''}`,
-        timestamp: now.toISOString(),
-        version: window.SYSTEM_VERSION
-    };
+window.saveProject = function() {
+    const rawInput = document.getElementById('dataInput').value.trim();
+    if (!rawInput) {
+        alert("保存するデータ（入力欄）が不足しています。");
+        return;
+    }
 
-    const blob = new Blob([JSON.stringify(projectData, null, 2)], { type: 'application/json' });
+    let parsed;
+    try {
+        parsed = JSON.parse(rawInput);
+    } catch (e) {
+        alert("保存できるJSON形式ではありません。");
+        return;
+    }
+
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const todayStr = `${yyyy}${mm}${dd}`;
+
+    let fileName = "";
+    let outputData = parsed;
+
+    if (window.isStructuredAtvData(parsed)) {
+        const race = parsed.Race;
+        const dateStr = (race.RC_RaceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.RC_RaceDate))
+            ? race.RC_RaceDate.replace(/-/g, '')
+            : todayStr;
+        fileName = window.buildProjectFileName(race.RC_Location, race.RC_RaceNo, race.RC_RaceName, dateStr);
+    } else if (window.isLegacyAtvData(parsed)) {
+        const meta = window.extractLegacyFileMeta(parsed.d1_raw);
+        fileName = window.buildProjectFileName(meta.location, meta.raceNo, meta.raceName, todayStr);
+    } else {
+        alert("サポートされていないJSON形式です。");
+        return;
+    }
+
+    const blob = new Blob([JSON.stringify(outputData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    
+
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
@@ -90,9 +128,8 @@ window.loadProject = function(event) {
     reader.onload = function(e) {
         try {
             const data = JSON.parse(e.target.textContent || e.target.result);
-            if (data.d1_raw && data.d2_raw) {
-                document.getElementById('data1').value = data.d1_raw;
-                document.getElementById('data2').value = data.d2_raw;
+            if (window.isStructuredAtvData(data) || window.isLegacyAtvData(data)) {
+                document.getElementById('dataInput').value = JSON.stringify(data, null, 2);
                 window.runAnalysis();
             } else {
                 throw new Error("ファイル形式が正しくありません。");
@@ -114,19 +151,42 @@ window.pasteFromClipboard = async function(targetId) {
     }
 };
 
-window.onload = function() {
-    let versionDisplay = document.getElementById('version-display');
-    if (versionDisplay && window.SYSTEM_VERSION && window.LAST_UPDATED) {
-        versionDisplay.style.textAlign = "left";
-        versionDisplay.style.height = "auto";
-        versionDisplay.style.marginBottom = "20px";
-        versionDisplay.innerHTML = `システムバージョン: v${window.SYSTEM_VERSION} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 10px;">(最終更新: ${window.LAST_UPDATED})</span>`;
+window.detectRaceMonthFromStructured = async function(raceObj) {
+    const is2yo = Boolean(raceObj && raceObj.RC_Is2Yo);
+    const weekMonths = Array.isArray(raceObj && raceObj.RC_WeekMonths) ? raceObj.RC_WeekMonths : [];
+    let raceMonth = null;
+
+    if (is2yo && weekMonths.includes(9) && weekMonths.includes(10)) {
+        raceMonth = await new Promise(resolve => {
+            window.resolveMonthCallback = resolve;
+            document.getElementById('month-prompt-modal').classList.remove('hidden-element');
+        });
+    } else if (raceObj && raceObj.RC_RaceMonth) {
+        raceMonth = raceObj.RC_RaceMonth;
+    } else if (weekMonths.length > 0) {
+        raceMonth = weekMonths[weekMonths.length - 1];
+    } else {
+        raceMonth = 11;
     }
+
+    return { is2yo: is2yo, month: raceMonth };
 };
 
-window.lastAnalysisContext = null;
+window.buildTargetFromStructured = function(raceObj, monthData) {
+    return {
+        distance: raceObj.RC_Distance || 2000,
+        trackType: raceObj.RC_TrackType || "芝",
+        location: raceObj.RC_Location || "不明",
+        weightRule: raceObj.RC_WeightRule || "馬齢",
+        trackDetail: raceObj.RC_TrackDetail || "標準",
+        raceName: raceObj.RC_RaceName || "",
+        classRank: raceObj.RC_ClassRank || "F",
+        is2yo: monthData.is2yo,
+        raceMonth: monthData.month
+    };
+};
 
-window.executeAnalysisCore = function(validHorseNames, target, horseBlocks) {
+window.executeAnalysisCore = function(context) {
     const ratios = [
         { f: 0.0, b: 1.0, id: '00' },
         { f: 0.1, b: 0.9, id: '01' },
@@ -141,8 +201,10 @@ window.executeAnalysisCore = function(validHorseNames, target, horseBlocks) {
     window.processedData = {};
 
     ratios.forEach(ratio => {
-        const data = window.calculateATV(horseBlocks, validHorseNames, target, ratio);
-        window.processedData[ratio.id] = { ...data, target };
+        const data = (context.mode === 'structured')
+            ? window.calculateATVFromStructured(context.horses, context.target, ratio)
+            : window.calculateATV(context.horseBlocks, context.validHorseNames, context.target, ratio);
+        window.processedData[ratio.id] = { ...data, target: context.target };
 
         if (data.auditErrors.length > 0 || data.auditWarnings.length > 0) {
             globalHasAuditIssues = true;
@@ -154,18 +216,32 @@ window.executeAnalysisCore = function(validHorseNames, target, horseBlocks) {
         }
     });
 
-    window.renderUI(target, globalHasAuditIssues, allAuditErrors);
+    window.renderUI(context.target, globalHasAuditIssues, allAuditErrors);
     window.switchRatio(window.globalRatioId);
 };
 
 window.runAnalysis = async function() {
-    const d1 = document.getElementById('data1').value;
-    const d2 = document.getElementById('data2').value;
+    const rawInput = document.getElementById('dataInput').value.trim();
     const btn = document.getElementById('runBtn');
     const resultArea = document.getElementById('resultArea');
 
-    if (!d1 || !d2) {
-        alert("データ①とデータ②の両方を入力してください。");
+    if (!rawInput) {
+        alert("解析データ（JSON）を入力してください。");
+        return;
+    }
+
+    let parsed;
+    try {
+        parsed = JSON.parse(rawInput);
+    } catch (e) {
+        alert("入力データのJSON形式が正しくありません。\nブックマークレットから送信するか、正しいJSONを貼り付けてください。");
+        return;
+    }
+
+    const isStructured = window.isStructuredAtvData(parsed);
+    const isLegacy = !isStructured && window.isLegacyAtvData(parsed);
+    if (!isStructured && !isLegacy) {
+        alert("サポートされていないJSON形式です。");
         return;
     }
 
@@ -174,19 +250,37 @@ window.runAnalysis = async function() {
     resultArea.innerHTML = "";
     window.processedData = {};
     window.lastAnalysisContext = null;
-    window.globalSortType = 'adjWeighted'; 
+    window.globalSortType = 'adjWeighted';
     window.globalSortDirection = 'asc';
     window.globalRatioId = '02';
     window.useDynamicPace = true;
 
     try {
-        const monthData = await window.detectRaceMonth(d1);
+        const monthData = isStructured
+            ? await window.detectRaceMonthFromStructured(parsed.Race)
+            : await window.detectRaceMonth(parsed.d1_raw);
+
         setTimeout(() => {
             try {
-                const { validHorseNames, target, horseBlocks } = window.parseAllData(d1, d2);
-                
-                target.is2yo = monthData.is2yo;
-                target.raceMonth = monthData.month;
+                let context = null;
+                let target = null;
+
+                if (isStructured) {
+                    window.legacyD1Raw = null;
+                    target = window.buildTargetFromStructured(parsed.Race, monthData);
+                } else {
+                    window.legacyD1Raw = parsed.d1_raw;
+                    const legacyParsed = window.parseAllData(parsed.d1_raw, parsed.d2_raw);
+                    target = legacyParsed.target;
+                    target.is2yo = monthData.is2yo;
+                    target.raceMonth = monthData.month;
+                    context = {
+                        mode: 'legacy',
+                        validHorseNames: legacyParsed.validHorseNames,
+                        target: target,
+                        horseBlocks: legacyParsed.horseBlocks
+                    };
+                }
 
                 if (target.location && target.location !== "不明") {
                     try {
@@ -198,12 +292,23 @@ window.runAnalysis = async function() {
                     }
                 }
 
-                if (window.analyzeRacePace) {
-                    target.predictedPace = window.analyzeRacePace(horseBlocks, validHorseNames, target);
+                if (isStructured) {
+                    if (window.analyzeRacePaceFromStructured) {
+                        target.predictedPace = window.analyzeRacePaceFromStructured(parsed.Horses, target);
+                    }
+                    context = {
+                        mode: 'structured',
+                        target: target,
+                        horses: parsed.Horses
+                    };
+                } else {
+                    if (window.analyzeRacePace) {
+                        target.predictedPace = window.analyzeRacePace(context.horseBlocks, context.validHorseNames, target);
+                    }
                 }
 
-                window.lastAnalysisContext = { validHorseNames, target, horseBlocks };
-                window.executeAnalysisCore(validHorseNames, target, horseBlocks);
+                window.lastAnalysisContext = context;
+                window.executeAnalysisCore(context);
 
             } catch (e) {
                 alert("エラーが発生しました: " + e.message);
@@ -267,12 +372,11 @@ window.togglePaceMode = function() {
         const thresholdEl = document.getElementById('scoreThreshold');
         const prevThreshold = thresholdEl ? thresholdEl.value : null;
 
-        const { validHorseNames, target, horseBlocks } = window.lastAnalysisContext;
         window.globalSortType = prevSortType;
         window.globalSortDirection = prevSortDir;
         window.globalRatioId = prevRatioId;
 
-        window.executeAnalysisCore(validHorseNames, target, horseBlocks);
+        window.executeAnalysisCore(window.lastAnalysisContext);
 
         document.querySelectorAll('.score-metric-cb').forEach(cb => {
             cb.checked = checkedMetrics.includes(cb.value);
@@ -287,5 +391,64 @@ window.togglePaceMode = function() {
         window.runScoreAnalysis();
     } else {
         window.runAnalysis();
+    }
+};
+
+window.bmDataReceived = false;
+
+window.addEventListener('message', function(event) {
+    if (event.origin !== window.ALLOWED_BM_ORIGIN || !event.data) return;
+    if (event.data.type === 'ATV_DATA' && window.isStructuredAtvData(event.data.payload)) {
+        if (window.bmDataReceived) return;
+        window.bmDataReceived = true;
+
+        if (event.source) {
+            try {
+                event.source.postMessage({ type: 'ATV_ACK' }, event.origin);
+            } catch (e) {
+            }
+        }
+
+        const inputEl = document.getElementById('dataInput');
+        if (inputEl) {
+            inputEl.value = JSON.stringify(event.data.payload, null, 2);
+        }
+
+        if (new URLSearchParams(location.search).get('from') === 'bm') {
+            try {
+                history.replaceState(null, '', location.pathname);
+            } catch (e) {
+            }
+        }
+
+        window.runAnalysis();
+    }
+});
+
+window.onload = function() {
+    let versionDisplay = document.getElementById('version-display');
+    if (versionDisplay && window.SYSTEM_VERSION && window.LAST_UPDATED) {
+        versionDisplay.style.textAlign = "left";
+        versionDisplay.style.height = "auto";
+        versionDisplay.style.marginBottom = "20px";
+        versionDisplay.innerHTML = `システムバージョン: v${window.SYSTEM_VERSION} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 10px;">(最終更新: ${window.LAST_UPDATED})</span>`;
+    }
+
+    if (new URLSearchParams(location.search).get('from') === 'bm' && window.opener) {
+        let attempts = 0;
+        const sendReady = () => {
+            if (window.bmDataReceived || attempts >= 20 || !window.opener || window.opener.closed) {
+                clearInterval(readyTimer);
+                return;
+            }
+            attempts++;
+            try {
+                window.opener.postMessage({ type: 'ATV_READY' }, window.ALLOWED_BM_ORIGIN);
+            } catch (e) {
+                clearInterval(readyTimer);
+            }
+        };
+        sendReady();
+        const readyTimer = setInterval(sendReady, 500);
     }
 };
