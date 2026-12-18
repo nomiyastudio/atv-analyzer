@@ -41,7 +41,7 @@ window.extractHeaderInfo = function(headerArea, validHorseNames) {
 
     let jockeyMark = "";
     let d1Element = document.getElementById('data1');
-    let d1Text = (d1Element && d1Element.value) ? d1Element.value : (window.legacyD1Raw || "");
+    let d1Text = window.legacyD1Raw || ((d1Element && d1Element.value) ? d1Element.value : "");
     if (d1Text && horseName !== "不明") {
         let d1Regex = new RegExp(horseName + "[\\s\\S]{0,40}?(?:牝|牡|セ)\\d+\\s+(?:4[8-9]\\.[05]|5\\d\\.[05]|6[0-5]\\.[05])\\s*([☆△▲★◇](?=[一-龥々ヶァ-ヴー]))?");
         let d1Match = d1Text.match(d1Regex);

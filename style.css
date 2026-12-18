@@ -78,6 +78,10 @@ h3 {
     min-width: 0;
 }
 
+.inputs-container.hidden-element {
+    display: none;
+}
+
 .input-box {
     flex: 1;
     min-width: 0;
@@ -319,6 +323,11 @@ textarea.input-data {
     background-color: var(--primary-color);
     color: #fff;
     box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+}
+
+.input-mode-tabs {
+    max-width: 420px;
+    margin-bottom: 0;
 }
 
 .details-block details summary {

@@ -1,6 +1,23 @@
 window.ALLOWED_BM_ORIGIN = 'https://race.netkeiba.com';
 window.legacyD1Raw = null;
 window.lastAnalysisContext = null;
+window.currentInputMode = 'legacy';
+window.isInitialFromBm = new URLSearchParams(location.search).get('from') === 'bm';
+
+window.switchInputMode = function(mode) {
+    const normalizedMode = (mode === 'json') ? 'json' : 'legacy';
+    window.currentInputMode = normalizedMode;
+
+    const legacyRadio = document.getElementById('inputMode-legacy');
+    const jsonRadio = document.getElementById('inputMode-json');
+    const legacyContainer = document.getElementById('legacyInputsContainer');
+    const jsonContainer = document.getElementById('jsonInputsContainer');
+
+    if (legacyRadio) legacyRadio.checked = (normalizedMode === 'legacy');
+    if (jsonRadio) jsonRadio.checked = (normalizedMode === 'json');
+    if (legacyContainer) legacyContainer.classList.toggle('hidden-element', normalizedMode !== 'legacy');
+    if (jsonContainer) jsonContainer.classList.toggle('hidden-element', normalizedMode !== 'json');
+};
 
 window.isStructuredAtvData = function(obj) {
     return Boolean(obj && typeof obj === 'object' && obj.Schema === 'atv_v1' && obj.Race && Array.isArray(obj.Horses));
@@ -71,20 +88,7 @@ window.buildProjectFileName = function(location, raceNo, raceName, dateStr) {
 };
 
 window.saveProject = function() {
-    const rawInput = document.getElementById('dataInput').value.trim();
-    if (!rawInput) {
-        alert("保存するデータ（入力欄）が不足しています。");
-        return;
-    }
-
-    let parsed;
-    try {
-        parsed = JSON.parse(rawInput);
-    } catch (e) {
-        alert("保存できるJSON形式ではありません。");
-        return;
-    }
-
+    const mode = window.currentInputMode || 'legacy';
     const now = new Date();
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -92,20 +96,63 @@ window.saveProject = function() {
     const todayStr = `${yyyy}${mm}${dd}`;
 
     let fileName = "";
-    let outputData = parsed;
+    let outputData = null;
 
-    if (window.isStructuredAtvData(parsed)) {
-        const race = parsed.Race;
-        const dateStr = (race.RC_RaceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.RC_RaceDate))
-            ? race.RC_RaceDate.replace(/-/g, '')
-            : todayStr;
-        fileName = window.buildProjectFileName(race.RC_Location, race.RC_RaceNo, race.RC_RaceName, dateStr);
-    } else if (window.isLegacyAtvData(parsed)) {
-        const meta = window.extractLegacyFileMeta(parsed.d1_raw);
+    if (mode === 'legacy') {
+        const d1 = document.getElementById('data1').value;
+        const d2 = document.getElementById('data2').value;
+        if (!d1 || !d2) {
+            alert("保存するデータ（入力欄）が不足しています。");
+            return;
+        }
+
+        const meta = window.extractLegacyFileMeta(d1);
         fileName = window.buildProjectFileName(meta.location, meta.raceNo, meta.raceName, todayStr);
+
+        let cleanRaceName = "";
+        if (meta.raceName) {
+            cleanRaceName = meta.raceName.replace(/[\\/:*?"<>|]/g, "").trim();
+            if (cleanRaceName.length > 10) {
+                cleanRaceName = cleanRaceName.substring(0, 10);
+            }
+        }
+
+        outputData = {
+            d1_raw: d1,
+            d2_raw: d2,
+            race_info: `${meta.location}${meta.raceNo}${cleanRaceName ? ' ' + cleanRaceName : ''}`,
+            timestamp: now.toISOString(),
+            version: window.SYSTEM_VERSION
+        };
     } else {
-        alert("サポートされていないJSON形式です。");
-        return;
+        const rawInput = document.getElementById('dataInput').value.trim();
+        if (!rawInput) {
+            alert("保存するデータ（入力欄）が不足しています。");
+            return;
+        }
+
+        let parsed;
+        try {
+            parsed = JSON.parse(rawInput);
+        } catch (e) {
+            alert("保存できるJSON形式ではありません。");
+            return;
+        }
+
+        outputData = parsed;
+        if (window.isStructuredAtvData(parsed)) {
+            const race = parsed.Race;
+            const dateStr = (race.RC_RaceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.RC_RaceDate))
+                ? race.RC_RaceDate.replace(/-/g, '')
+                : todayStr;
+            fileName = window.buildProjectFileName(race.RC_Location, race.RC_RaceNo, race.RC_RaceName, dateStr);
+        } else if (window.isLegacyAtvData(parsed)) {
+            const meta = window.extractLegacyFileMeta(parsed.d1_raw);
+            fileName = window.buildProjectFileName(meta.location, meta.raceNo, meta.raceName, todayStr);
+        } else {
+            alert("サポートされていないJSON形式です。");
+            return;
+        }
     }
 
     const blob = new Blob([JSON.stringify(outputData, null, 2)], { type: 'application/json' });
@@ -128,8 +175,14 @@ window.loadProject = function(event) {
     reader.onload = function(e) {
         try {
             const data = JSON.parse(e.target.textContent || e.target.result);
-            if (window.isStructuredAtvData(data) || window.isLegacyAtvData(data)) {
+            if (window.isStructuredAtvData(data)) {
+                window.switchInputMode('json');
                 document.getElementById('dataInput').value = JSON.stringify(data, null, 2);
+                window.runAnalysis();
+            } else if (window.isLegacyAtvData(data)) {
+                window.switchInputMode('legacy');
+                document.getElementById('data1').value = data.d1_raw;
+                document.getElementById('data2').value = data.d2_raw;
                 window.runAnalysis();
             } else {
                 throw new Error("ファイル形式が正しくありません。");
@@ -221,28 +274,46 @@ window.executeAnalysisCore = function(context) {
 };
 
 window.runAnalysis = async function() {
-    const rawInput = document.getElementById('dataInput').value.trim();
+    const mode = window.currentInputMode || 'legacy';
     const btn = document.getElementById('runBtn');
     const resultArea = document.getElementById('resultArea');
 
-    if (!rawInput) {
-        alert("解析データ（JSON）を入力してください。");
-        return;
-    }
+    let parsed = null;
+    let isStructured = false;
+    let legacyD1 = '';
+    let legacyD2 = '';
 
-    let parsed;
-    try {
-        parsed = JSON.parse(rawInput);
-    } catch (e) {
-        alert("入力データのJSON形式が正しくありません。\nブックマークレットから送信するか、正しいJSONを貼り付けてください。");
-        return;
-    }
+    if (mode === 'legacy') {
+        legacyD1 = document.getElementById('data1').value;
+        legacyD2 = document.getElementById('data2').value;
+        if (!legacyD1 || !legacyD2) {
+            alert("データ①とデータ②の両方を入力してください。");
+            return;
+        }
+    } else {
+        const rawInput = document.getElementById('dataInput').value.trim();
+        if (!rawInput) {
+            alert("解析データ（JSON）を入力してください。");
+            return;
+        }
 
-    const isStructured = window.isStructuredAtvData(parsed);
-    const isLegacy = !isStructured && window.isLegacyAtvData(parsed);
-    if (!isStructured && !isLegacy) {
-        alert("サポートされていないJSON形式です。");
-        return;
+        try {
+            parsed = JSON.parse(rawInput);
+        } catch (e) {
+            alert("入力データのJSON形式が正しくありません。\nブックマークレットから送信するか、正しいJSONを貼り付けてください。");
+            return;
+        }
+
+        isStructured = window.isStructuredAtvData(parsed);
+        const isLegacyJson = !isStructured && window.isLegacyAtvData(parsed);
+        if (!isStructured && !isLegacyJson) {
+            alert("サポートされていないJSON形式です。");
+            return;
+        }
+        if (isLegacyJson) {
+            legacyD1 = parsed.d1_raw;
+            legacyD2 = parsed.d2_raw;
+        }
     }
 
     btn.disabled = true;
@@ -258,7 +329,7 @@ window.runAnalysis = async function() {
     try {
         const monthData = isStructured
             ? await window.detectRaceMonthFromStructured(parsed.Race)
-            : await window.detectRaceMonth(parsed.d1_raw);
+            : await window.detectRaceMonth(legacyD1);
 
         setTimeout(() => {
             try {
@@ -269,8 +340,8 @@ window.runAnalysis = async function() {
                     window.legacyD1Raw = null;
                     target = window.buildTargetFromStructured(parsed.Race, monthData);
                 } else {
-                    window.legacyD1Raw = parsed.d1_raw;
-                    const legacyParsed = window.parseAllData(parsed.d1_raw, parsed.d2_raw);
+                    window.legacyD1Raw = legacyD1;
+                    const legacyParsed = window.parseAllData(legacyD1, legacyD2);
                     target = legacyParsed.target;
                     target.is2yo = monthData.is2yo;
                     target.raceMonth = monthData.month;
@@ -409,6 +480,8 @@ window.addEventListener('message', function(event) {
             }
         }
 
+        window.switchInputMode('json');
+
         const inputEl = document.getElementById('dataInput');
         if (inputEl) {
             inputEl.value = JSON.stringify(event.data.payload, null, 2);
@@ -425,6 +498,8 @@ window.addEventListener('message', function(event) {
     }
 });
 
+window.switchInputMode(window.isInitialFromBm ? 'json' : 'legacy');
+
 window.onload = function() {
     let versionDisplay = document.getElementById('version-display');
     if (versionDisplay && window.SYSTEM_VERSION && window.LAST_UPDATED) {
@@ -434,7 +509,7 @@ window.onload = function() {
         versionDisplay.innerHTML = `システムバージョン: v${window.SYSTEM_VERSION} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 10px;">(最終更新: ${window.LAST_UPDATED})</span>`;
     }
 
-    if (new URLSearchParams(location.search).get('from') === 'bm' && window.opener) {
+    if (window.isInitialFromBm && window.opener) {
         let attempts = 0;
         const sendReady = () => {
             if (window.bmDataReceived || attempts >= 20 || !window.opener || window.opener.closed) {

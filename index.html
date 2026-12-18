@@ -20,7 +20,40 @@
         </div>
 
         <div class="input-section">
-            <div class="inputs-container">
+            <div class="segmented-control style-pill input-mode-tabs">
+                <input type="radio" name="inputMode" id="inputMode-legacy" value="legacy" onchange="window.switchInputMode('legacy')" checked>
+                <label for="inputMode-legacy">
+                    <span class="label-pc">データ①・②（手動入力）</span>
+                    <span class="label-sp">データ①・②</span>
+                </label>
+                <input type="radio" name="inputMode" id="inputMode-json" value="json" onchange="window.switchInputMode('json')">
+                <label for="inputMode-json">
+                    <span class="label-pc">解析データ（JSON）</span>
+                    <span class="label-sp">JSON</span>
+                </label>
+            </div>
+
+            <div id="legacyInputsContainer" class="inputs-container">
+                <div class="input-box">
+                    <label>
+                        <span class="label-pc">データ①（出馬表）</span>
+                        <span class="label-sp">データ①</span>
+                    </label>
+                    <button class="paste-btn" onclick="pasteFromClipboard('data1')">📋 貼付</button>
+                    <textarea id="data1" class="input-data" placeholder="ここにデータ①を貼り付けてください"></textarea>
+                </div>
+
+                <div class="input-box">
+                    <label>
+                        <span class="label-pc">データ②（馬柱）</span>
+                        <span class="label-sp">データ②</span>
+                    </label>
+                    <button class="paste-btn" onclick="pasteFromClipboard('data2')">📋 貼付</button>
+                    <textarea id="data2" class="input-data" placeholder="ここにデータ②を貼り付けてください"></textarea>
+                </div>
+            </div>
+
+            <div id="jsonInputsContainer" class="inputs-container hidden-element">
                 <div class="input-box">
                     <label>
                         <span class="label-pc">解析データ（JSON）</span>
