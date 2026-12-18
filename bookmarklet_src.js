@@ -1,8 +1,14 @@
 (function () {
     'use strict';
 
+    var BOOKMARKLET_MODE = 'send';
+
+    /* === SEND_CONFIG_START === */
     var TARGET_ORIGIN = 'https://nomiyastudio.github.io';
     var TARGET_URL = TARGET_ORIGIN + '/atv-analyzer/?from=bm';
+    /* === SEND_CONFIG_END === */
+
+    /* === COMMON_EXTRACT_START === */
 
     function norm(str) {
         return (str || '').replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -16,8 +22,8 @@
 
     function detectClassRank(text) {
         if (!text) return null;
-        if (/G1|Ｇ１|Jpn1|Ｊｐｎ１/i.test(text)) return 'S';
-        if (/G2|Ｇ２|Jpn2|Ｊｐｎ２|G3|Ｇ３|Jpn3|Ｊｐｎ３/i.test(text)) return 'A';
+        if (/G1|Ｇ１|Jpn1|Ｊｐｎ１|\bGI\b|\bJpnI\b/i.test(text)) return 'S';
+        if (/G2|Ｇ２|Jpn2|Ｊｐｎ２|G3|Ｇ３|Jpn3|Ｊｐｎ３|\bGII\b|\bGIII\b|\bJpnII\b|\bJpnIII\b/i.test(text)) return 'A';
         if (/(?:OP|ＯＰ|オープン|リステッド|\(L\)|（Ｌ）|\[L\]|［Ｌ］|(?:^|[\s\r\n(（])(?:L|Ｌ)(?:$|[\s\r\n)）]))/.test(text)) return 'B';
         if (/3勝|３勝|1600万|１６００万/.test(text)) return 'C';
         if (/2勝|２勝|1000万|１０００万/.test(text)) return 'D';
@@ -26,7 +32,7 @@
         return null;
     }
 
-    function detectGradeLabel(raceNameEl, titleText, raceData02Text) {
+    function detectGradeLabel(gradeRootEl, titleText, raceData02Text) {
         var gradeMap = {
             'Icon_GradeType1': 'G1',
             'Icon_GradeType2': 'G2',
@@ -45,15 +51,16 @@
             'Icon_GradeType17': '2勝',
             'Icon_GradeType18': '1勝'
         };
-        if (raceNameEl) {
-            var icons = raceNameEl.querySelectorAll('.Icon_GradeType');
+        var romanMap = { 'GI': 'G1', 'GII': 'G2', 'GIII': 'G3', 'JpnI': 'Jpn1', 'JpnII': 'Jpn2', 'JpnIII': 'Jpn3' };
+        if (gradeRootEl) {
+            var icons = gradeRootEl.querySelectorAll('.Icon_GradeType');
             for (var i = 0; i < icons.length; i++) {
-                var t = norm(icons[i].textContent);
-                if (t) return t;
-                var clsList = icons[i].className.split(/\s+/);
+                var clsList = (icons[i].className || '').split(/\s+/);
                 for (var c = 0; c < clsList.length; c++) {
                     if (gradeMap[clsList[c]]) return gradeMap[clsList[c]];
                 }
+                var t = norm(icons[i].textContent);
+                if (t) return romanMap[t] || t;
             }
         }
         var mTitle = (titleText || '').match(/\((G1|G2|G3|Jpn1|Jpn2|Jpn3|L|OP)\)/i);
@@ -82,16 +89,20 @@
         var mDate = title.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
         if (mDate) {
             raceDate = mDate[1] + '-' + String(mDate[2]).padStart(2, '0') + '-' + String(mDate[3]).padStart(2, '0');
+        } else {
+            var kdEl = document.querySelector('[id^="kaisaiDate:"]');
+            var mKd = kdEl ? (kdEl.id || '').match(/kaisaiDate:(\d{4})(\d{2})(\d{2})/) : null;
+            if (mKd) raceDate = mKd[1] + '-' + mKd[2] + '-' + mKd[3];
         }
 
         var nameBox = document.querySelector('.RaceList_NameBox');
-        var raceNo = textOf(nameBox, '.RaceNum');
-        var raceNameEl = nameBox ? nameBox.querySelector('h1.RaceName') : document.querySelector('h1.RaceName');
+        var raceNo = textOf(nameBox, '.RaceNum') || textOf(nameBox, '.Race_Num');
+        var raceNameEl = (nameBox && (nameBox.querySelector('h1.RaceName, h1.Race_Name') || nameBox.querySelector('.RaceName, .Race_Name'))) || document.querySelector('h1.RaceName, h1.Race_Name, .RaceList_NameBox .Race_Name');
         var raceName = raceNameEl ? norm(raceNameEl.textContent) : '';
 
-        var data01El = nameBox ? nameBox.querySelector('.RaceData01') : document.querySelector('.RaceData01');
+        var data01El = (nameBox && (nameBox.querySelector('.RaceData01') || nameBox.querySelector('.Race_Data'))) || document.querySelector('.RaceData01, .Race_Data');
         var data01Text = data01El ? norm(data01El.textContent) : '';
-        var data02El = nameBox ? nameBox.querySelector('.RaceData02') : document.querySelector('.RaceData02');
+        var data02El = (nameBox && nameBox.querySelector('.RaceData02')) || document.querySelector('.RaceData02') || document.querySelector('#CourseInfo p.Race_Info') || document.querySelector('p.Race_Info');
         var data02Text = data02El ? norm(data02El.textContent) : '';
 
         var data02Spans = data02El ? Array.prototype.map.call(data02El.querySelectorAll('span'), function (s) {
@@ -110,6 +121,14 @@
             locationName = data02Spans[1].replace(/競馬$/, '');
         }
         if (locationName === '不明') {
+            var spCourse = textOf(document, '.RaceChangeMenu_Group .Change_Btn.Course');
+            if (spCourse) locationName = spCourse.replace(/競馬$/, '');
+        }
+        if (locationName === '不明') {
+            var mTitleLoc = title.match(/(札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉|川崎|大井|船橋|浦和|盛岡|水沢|門別|園田|姫路|名古屋|笠松|金沢|高知|佐賀)\s*\d{1,2}R/);
+            if (mTitleLoc) locationName = mTitleLoc[1];
+        }
+        if (locationName === '不明') {
             var locs = ['札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉', '川崎', '大井', '船橋', '浦和', '盛岡', '水沢', '門別', '園田', '姫路', '名古屋', '笠松', '金沢', '高知', '佐賀'];
             var compact = data02Text.replace(/\s+/g, '');
             for (var li = 0; li < locs.length; li++) {
@@ -120,11 +139,11 @@
             }
         }
 
-        var mStart = data01Text.match(/(\d{1,2}:\d{2})発走/);
+        var mStart = data01Text.match(/(\d{1,2}:\d{2})発走/) || data01Text.match(/^(\d{1,2}:\d{2})(?:\s|$)/);
         var startTime = mStart ? mStart[1] : '';
 
         var coursePartMatch = data01Text.match(/((?:芝|ダ|ダート)[^/]*)/);
-        var coursePart = coursePartMatch ? norm(coursePartMatch[1]) : data01Text;
+        var coursePart = coursePartMatch ? norm(coursePartMatch[1]).replace(/\d+頭.*$/, '').trim() : data01Text;
 
         var mDist = coursePart.match(/(芝|ダ|ダート)(?:\s*(?:外|内))?\s*(\d+)m/);
         var trackType = mDist ? mDist[1].replace('ダート', 'ダ') : '芝';
@@ -139,14 +158,28 @@
         var mCourseType = afterDist.match(/\b([A-D])\b/);
         var courseType = mCourseType ? mCourseType[1] : '';
 
-        var surfaceCond = textOf(data01El, '.Item03');
+        var surfaceCondRaw = textOf(data01El, '.Item03') || textOf(data01El, '.Item04');
+        var surfaceCond = '';
+        if (surfaceCondRaw) {
+            var mCondEl = surfaceCondRaw.match(/(良|稍重|稍|重|不良|不)/);
+            surfaceCond = mCondEl ? mCondEl[1].replace('稍重', '稍').replace('不良', '不') : surfaceCondRaw.replace(/^\/\s*/, '').replace(/^馬場[:：]\s*/, '').trim();
+        }
         if (!surfaceCond) {
-            var mCond = data01Text.match(/\/\s*(良|稍重|稍|重|不良|不)(?:\s|\/|$)/);
+            var mCond = data01Text.match(/(?:^|[\s/：:])(良|稍重|稍|重|不良|不)(?=\s|\/|$)/);
             surfaceCond = mCond ? mCond[1].replace('稍重', '稍').replace('不良', '不') : '';
         }
 
-        var weatherEl = data01El ? data01El.querySelector('.Icon_Weather02') : null;
+        var weatherEl = data01El ? data01El.querySelector('.Icon_Weather02, .Icon_Weather') : null;
         var weather = weatherEl ? norm(weatherEl.getAttribute('title') || weatherEl.getAttribute('aria-label') || '') : '';
+        if (!weather && data01El) {
+            var weatherDataText = textOf(data01El, '.WeatherData');
+            if (weatherDataText) {
+                weather = weatherDataText.replace(/^天候[:：]\s*/, '').trim();
+            } else {
+                var mWeather = data01Text.match(/天候[:：]\s*([^\s/]+)/);
+                if (mWeather) weather = mWeather[1];
+            }
+        }
 
         var windRaw = textOf(data01El, '.Item05');
         var wind = windRaw.replace(/^\/\s*/, '').trim();
@@ -158,15 +191,19 @@
                 break;
             }
         }
+        if (!ageCond) {
+            var mAgeCond = data02Text.match(/((?:サラ系)?(?:障害)?[234２３４]歳(?:以上)?)/);
+            if (mAgeCond) ageCond = mAgeCond[1];
+        }
         var is2Yo = /2歳|２歳/.test(data02Text + ' ' + title);
 
-        var gradeLabel = detectGradeLabel(raceNameEl, title, data02Text);
+        var gradeLabel = detectGradeLabel(nameBox || raceNameEl, title, data02Text);
         var classRank = detectClassRank(gradeLabel + ' ' + title + ' ' + data02Text) || 'F';
 
         var mWeightRule = data02Text.match(/(ハンデ|別定|定量|馬齢)/);
         var weightRule = mWeightRule ? mWeightRule[1] : '馬齢';
 
-        var mHeadCount = data02Text.match(/(\d+)頭/);
+        var mHeadCount = data02Text.match(/(\d+)頭/) || data01Text.match(/(\d+)頭/);
         var horseCount = mHeadCount ? parseInt(mHeadCount[1], 10) : horseCountFallback;
 
         var dateListEls = document.querySelectorAll('#RaceList_DateList > dd');
@@ -180,6 +217,28 @@
                 if (mVal >= 1 && mVal <= 12) {
                     if (weekMonths.indexOf(mVal) === -1) weekMonths.push(mVal);
                     if (dateListEls[di].classList.contains('Active')) activeMonth = mVal;
+                }
+            }
+        }
+        if (dateListEls.length === 0) {
+            var spCurDay = textOf(document, '.Change_Btn_DayWrap .Change_Day');
+            var mSpCur = spCurDay.match(/(\d{1,2})(?:\/|月)/);
+            if (mSpCur) {
+                var curM = parseInt(mSpCur[1], 10);
+                if (curM >= 1 && curM <= 12) {
+                    activeMonth = curM;
+                    if (weekMonths.indexOf(curM) === -1) weekMonths.push(curM);
+                }
+            }
+            var spDayLinks = document.querySelectorAll('.Change_Btn_DayWrap .DayChange_List a');
+            for (var sdi = 0; sdi < spDayLinks.length; sdi++) {
+                var sdText = norm(spDayLinks[sdi].textContent);
+                var mSd = sdText.match(/(\d{1,2})(?:\/|月)/);
+                if (mSd) {
+                    var sdVal = parseInt(mSd[1], 10);
+                    if (sdVal >= 1 && sdVal <= 12 && weekMonths.indexOf(sdVal) === -1) {
+                        weekMonths.push(sdVal);
+                    }
                 }
             }
         }
@@ -238,7 +297,7 @@
             var pastRaceId = '';
             if (data02Link) {
                 var href = data02Link.getAttribute('href') || '';
-                var mPid = href.match(/\/race\/(\d+)/);
+                var mPid = href.match(/\/race\/(\d+)/) || href.match(/[?&]race_id=(\d+)/);
                 if (mPid) pastRaceId = mPid[1];
             }
             var pRaceName = textOf(li, 'span.Data02 .RaceName a') || textOf(li, 'span.Data02 .RaceName') || textOf(li, 'span.Data02');
@@ -336,16 +395,42 @@
     }
 
     function extractRawHorse(dl, domIndex) {
-        var waku = parseNumInt(textOf(dl, 'dt.orderfix:not(.Waku_Horse)'));
-        var horseNo = parseNumInt(textOf(dl, 'dt.Waku_Horse'));
+        var wakuHorseEl = dl.querySelector('dt.Waku_Horse');
+        var waku = null;
+        var horseNo = null;
+        if (wakuHorseEl) {
+            waku = parseNumInt(textOf(dl, 'dt.orderfix:not(.Waku_Horse)'));
+            horseNo = parseNumInt(norm(wakuHorseEl.textContent));
+        } else {
+            var spWakuEls = dl.querySelectorAll('dt.orderfix[class*="Waku"]:not(.HorseName)');
+            if (spWakuEls.length >= 2) {
+                waku = parseNumInt(norm(spWakuEls[0].textContent));
+                horseNo = parseNumInt(norm(spWakuEls[1].textContent));
+            } else {
+                var spNumEl = spWakuEls[0] || dl.querySelector('dt.orderfix:not(.HorseName):not(.Horse_Select):not(.Horse_Info)');
+                if (spNumEl) {
+                    horseNo = parseNumInt(norm(spNumEl.textContent));
+                    var mWakuCls = (spNumEl.className || '').match(/\bWaku([1-8])\b/);
+                    if (mWakuCls) waku = parseInt(mWakuCls[1], 10);
+                }
+            }
+        }
 
         var horseNameLink = dl.querySelector('dt.HorseName a') || dl.querySelector('dt.Horse02 a');
         var horseName = '';
         var horseId = '';
         if (horseNameLink) {
             horseName = norm(horseNameLink.textContent).replace(/\s+/g, '');
-            var mHid = (horseNameLink.getAttribute('href') || '').match(/\/horse\/(\d+)/);
+            var hHref = horseNameLink.getAttribute('href') || '';
+            var mHid = hHref.match(/\/horse\/(\d+)/) || hHref.match(/[?&]horse_id=(\d+)/);
             if (mHid) horseId = mHid[1];
+            if (!horseId) {
+                var dbLink = dl.querySelector('dt.db_link a');
+                if (dbLink) {
+                    var mDbHid = (dbLink.getAttribute('href') || '').match(/\/horse\/(\d+)/);
+                    if (mDbHid) horseId = mDbHid[1];
+                }
+            }
         } else {
             horseName = textOf(dl, 'dt.HorseName').replace(/\s+/g, '');
         }
@@ -408,9 +493,9 @@
         var dlText = norm(dl.textContent);
         var bodyWeight = null;
         var bodyWeightDiff = null;
-        var wEl = dl.querySelector('dd.Weight, dt.Weight, .HorseWeight');
+        var wEl = dl.querySelector('dt.Horse07 .Weight, .Weight, dd.Weight, dt.Weight, .HorseWeight');
         var wSource = wEl ? norm(wEl.textContent) : '';
-        if (!wSource) {
+        if (!wSource && !dl.querySelector('dt.Horse07')) {
             var mWeightBlock = dlText.match(/(\d{3})\s*kg\s*(?:\(([+-]?\d+)\))?/);
             if (mWeightBlock) wSource = mWeightBlock[0];
         }
@@ -442,9 +527,15 @@
         var mare = textOf(dl, 'dt.Horse03');
         var bms = textOf(dl, 'dt.Horse04').replace(/^\((.+)\)$/, '$1');
 
-        var h05 = dl.querySelector('dt.Horse05');
+        var h05Els = dl.querySelectorAll('dt.Horse05');
         var h05Parts = [];
-        if (h05) {
+        if (h05Els.length >= 2) {
+            for (var h05i = 0; h05i < h05Els.length; h05i++) {
+                var h05t = norm(h05Els[h05i].textContent);
+                if (h05t) h05Parts.push(h05t);
+            }
+        } else if (h05Els.length === 1) {
+            var h05 = h05Els[0];
             var h05Spans = h05.querySelectorAll('span, p, div');
             if (h05Spans.length >= 3) {
                 for (var hi = 0; hi < h05Spans.length; hi++) {
@@ -601,7 +692,117 @@
             Horses: horses
         };
     }
+    /* === COMMON_EXTRACT_END === */
 
+    /* === COMMON_UI_START === */
+    function showToast(message) {
+        var existing = document.getElementById('atv-bm-toast');
+        if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+        }
+        var toast = document.createElement('div');
+        toast.id = 'atv-bm-toast';
+        toast.textContent = message;
+        toast.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;padding:12px 16px;border-radius:8px;background:#1e293b;color:#ffffff;font-size:13px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,0.3);font-family:sans-serif;pointer-events:none;';
+        (document.body || document.documentElement).appendChild(toast);
+        setTimeout(function () {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 3000);
+    }
+    /* === COMMON_UI_END === */
+
+    /* === COPY_START === */
+    function fallbackCopyText(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+        (document.body || document.documentElement).appendChild(ta);
+        ta.focus();
+        ta.select();
+        if (typeof ta.setSelectionRange === 'function') {
+            ta.setSelectionRange(0, text.length);
+        }
+        var ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch (e) {
+            ok = false;
+        }
+        if (ta.parentNode) ta.parentNode.removeChild(ta);
+        return ok;
+    }
+
+    function copyJsonToClipboard(payload) {
+        var jsonStr = JSON.stringify(payload);
+        var race = payload.Race || {};
+        var summaryParts = [race.RC_Location || '不明', race.RC_RaceNo || '', race.RC_RaceName || ''].filter(Boolean);
+        var summary = summaryParts.join(' ') + ' / ' + (payload.Horses ? payload.Horses.length : 0) + '頭';
+        function onSuccess() {
+            showToast('ATV JSONをクリップボードにコピーしました (' + summary + ')');
+        }
+        function onFailure() {
+            if (fallbackCopyText(jsonStr)) {
+                onSuccess();
+            } else {
+                alert('クリップボードへのコピーに失敗しました。ページをアクティブにした状態で再実行してください。');
+            }
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(jsonStr).then(onSuccess, onFailure);
+        } else {
+            onFailure();
+        }
+    }
+    /* === COPY_END === */
+
+    /* === DOWNLOAD_START === */
+    function buildProjectFileName(location, raceNo, raceName, dateStr) {
+        var cleanRaceName = '';
+        if (raceName) {
+            cleanRaceName = String(raceName).replace(/[\\/:*?"<>|]/g, '').trim();
+            if (cleanRaceName.length > 10) {
+                cleanRaceName = cleanRaceName.substring(0, 10);
+            }
+        }
+        var cleanRaceNo = '';
+        if (raceNo) {
+            var mNo = String(raceNo).match(/^(\d{1,2})R?$/);
+            cleanRaceNo = mNo ? mNo[1].padStart(2, '0') + 'R' : String(raceNo).trim();
+        }
+        var parts = ['ATV', location || '不明'];
+        if (cleanRaceNo) parts.push(cleanRaceNo);
+        if (cleanRaceName) parts.push(cleanRaceName);
+        parts.push(dateStr);
+        return parts.join('_') + '.json';
+    }
+
+    function downloadJsonFile(payload) {
+        var race = payload.Race || {};
+        var now = new Date();
+        var todayStr = String(now.getFullYear()) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+        var dateStr = (race.RC_RaceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.RC_RaceDate))
+            ? race.RC_RaceDate.replace(/-/g, '')
+            : todayStr;
+        var fileName = buildProjectFileName(race.RC_Location, race.RC_RaceNo, race.RC_RaceName, dateStr);
+        var jsonStr = JSON.stringify(payload, null, 2);
+        var blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.style.display = 'none';
+        (document.body || document.documentElement).appendChild(a);
+        a.click();
+        if (a.parentNode) a.parentNode.removeChild(a);
+        setTimeout(function () {
+            URL.revokeObjectURL(url);
+        }, 3000);
+        showToast('JSONをダウンロードしました: ' + fileName);
+    }
+    /* === DOWNLOAD_END === */
+
+    /* === SEND_START === */
     function encodePayloadToBase64Url(jsonStr) {
         var bytes = new TextEncoder().encode(jsonStr);
         var bin = '';
@@ -662,10 +863,17 @@
             alert('ポップアップがブロックされました。ブラウザのポップアップを許可して再実行してください。');
         }
     }
+    /* === SEND_END === */
 
     try {
         var data = extractAtvData();
-        sendToAnalyzer(data);
+        if (BOOKMARKLET_MODE === 'copy') {
+            copyJsonToClipboard(data);
+        } else if (BOOKMARKLET_MODE === 'download') {
+            downloadJsonFile(data);
+        } else {
+            sendToAnalyzer(data);
+        }
     } catch (err) {
         alert('データ抽出エラー: ' + (err && err.message ? err.message : err));
     }
