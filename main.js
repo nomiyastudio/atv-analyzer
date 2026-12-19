@@ -210,16 +210,20 @@ window.pasteFromClipboard = async function(targetId) {
     }
 };
 
+window.promptRaceMonthModal = function() {
+    return new Promise(resolve => {
+        window.resolveMonthCallback = resolve;
+        document.getElementById('month-prompt-modal').classList.remove('hidden-element');
+    });
+};
+
 window.detectRaceMonthFromStructured = async function(raceObj) {
     const is2yo = Boolean(raceObj && raceObj.RC_Is2Yo);
     const weekMonths = Array.isArray(raceObj && raceObj.RC_WeekMonths) ? raceObj.RC_WeekMonths : [];
     let raceMonth = null;
 
     if (is2yo && weekMonths.includes(9) && weekMonths.includes(10)) {
-        raceMonth = await new Promise(resolve => {
-            window.resolveMonthCallback = resolve;
-            document.getElementById('month-prompt-modal').classList.remove('hidden-element');
-        });
+        raceMonth = await window.promptRaceMonthModal();
     } else if (raceObj && raceObj.RC_RaceMonth) {
         raceMonth = raceObj.RC_RaceMonth;
     } else if (weekMonths.length > 0) {
@@ -245,7 +249,44 @@ window.buildTargetFromStructured = function(raceObj, monthData) {
     };
 };
 
-window.executeAnalysisCore = function(context) {
+window.executeAnalysisCore = function(context, precomputedCoreOut, applyRecommendedRatio) {
+    if (context && context.mode === 'structured' && typeof window.runAtvAnalysisInternal === 'function') {
+        const coreOut = precomputedCoreOut || window.runAtvAnalysisInternal(context.input, {
+            strictness: 'lenient',
+            useDynamicPace: window.useDynamicPace,
+            raceMonthOverride: context.raceMonthOverride
+        });
+
+        if (applyRecommendedRatio && coreOut.recommendedRatioId) {
+            window.globalRatioId = coreOut.recommendedRatioId;
+        }
+
+        window.processedData = coreOut.processedData || {};
+        window.lastAnalysisResult = coreOut.result;
+
+        const hasAuditIssues = coreOut.result.status === 'error';
+        const allAuditErrors = (coreOut.result.audit && Array.isArray(coreOut.result.audit.errors))
+            ? coreOut.result.audit.errors.map(e => e.message)
+            : [];
+        const allAuditWarnings = (coreOut.result.audit && Array.isArray(coreOut.result.audit.warnings))
+            ? coreOut.result.audit.warnings.map(w => w.message)
+            : [];
+        const renderTarget = coreOut.target || {
+            distance: 2000,
+            trackType: '芝',
+            location: '不明',
+            weightRule: '馬齢',
+            trackDetail: '標準',
+            raceName: '',
+            classRank: 'F',
+            predictedPace: null
+        };
+
+        window.renderUI(renderTarget, hasAuditIssues, allAuditErrors, allAuditWarnings);
+        window.switchRatio(window.globalRatioId);
+        return;
+    }
+
     const ratios = [
         { f: 0.0, b: 1.0, id: '00' },
         { f: 0.1, b: 0.9, id: '01' },
@@ -327,15 +368,31 @@ window.runAnalysis = async function() {
     resultArea.innerHTML = "";
     window.processedData = {};
     window.lastAnalysisContext = null;
+    window.lastAnalysisResult = null;
     window.globalSortType = 'adjWeighted';
     window.globalSortDirection = 'asc';
     window.globalRatioId = '02';
     window.useDynamicPace = true;
 
     try {
-        const monthData = isStructured
-            ? await window.detectRaceMonthFromStructured(parsed.Race)
-            : await window.detectRaceMonth(legacyD1);
+        let monthData = null;
+        let structuredProbe = null;
+        let raceMonthOverride = null;
+
+        if (isStructured) {
+            structuredProbe = window.runAtvAnalysisInternal(parsed, {
+                strictness: 'lenient',
+                useDynamicPace: window.useDynamicPace
+            });
+            if (structuredProbe.result.status === 'needs_input' &&
+                structuredProbe.result.needsInput &&
+                structuredProbe.result.needsInput.code === 'AMBIGUOUS_2YO_RACE_MONTH') {
+                raceMonthOverride = await window.promptRaceMonthModal();
+                structuredProbe = null;
+            }
+        } else {
+            monthData = await window.detectRaceMonth(legacyD1);
+        }
 
         setTimeout(() => {
             try {
@@ -344,7 +401,14 @@ window.runAnalysis = async function() {
 
                 if (isStructured) {
                     window.legacyD1Raw = null;
-                    target = window.buildTargetFromStructured(parsed.Race, monthData);
+                    context = {
+                        mode: 'structured',
+                        input: parsed,
+                        raceMonthOverride: raceMonthOverride
+                    };
+                    window.lastAnalysisContext = context;
+                    window.executeAnalysisCore(context, structuredProbe, true);
+                    return;
                 } else {
                     window.legacyD1Raw = legacyD1;
                     const legacyParsed = window.parseAllData(legacyD1, legacyD2);
@@ -369,19 +433,8 @@ window.runAnalysis = async function() {
                     }
                 }
 
-                if (isStructured) {
-                    if (window.analyzeRacePaceFromStructured) {
-                        target.predictedPace = window.analyzeRacePaceFromStructured(parsed.Horses, target);
-                    }
-                    context = {
-                        mode: 'structured',
-                        target: target,
-                        horses: parsed.Horses
-                    };
-                } else {
-                    if (window.analyzeRacePace) {
-                        target.predictedPace = window.analyzeRacePace(context.horseBlocks, context.validHorseNames, target);
-                    }
+                if (window.analyzeRacePace) {
+                    target.predictedPace = window.analyzeRacePace(context.horseBlocks, context.validHorseNames, target);
                 }
 
                 window.lastAnalysisContext = context;

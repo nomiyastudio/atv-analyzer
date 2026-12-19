@@ -343,7 +343,7 @@ window.calcPaceAndStyle = function(validATVs) {
     return { avgPosRatio, styleClass, styleName, avgPassedCount };
 };
 
-window.calcAggregateATVs = function(validATVs, avgPosRatio, cFactor, target) {
+window.calcAggregateATVs = function(validATVs, avgPosRatio, cFactor, target, useDynamicPace) {
     validATVs.sort((a, b) => a.atv - b.atv);
     let weightedATV = null;
     let centralATV = null;
@@ -386,7 +386,8 @@ window.calcAggregateATVs = function(validATVs, avgPosRatio, cFactor, target) {
         let penaltyMultiplier = 1.00;
         let paceMode = "MIDDLE";
         
-        if (window.useDynamicPace && target && target.predictedPace) {
+        let dynamicPaceFlag = (useDynamicPace !== undefined) ? Boolean(useDynamicPace) : Boolean(window.useDynamicPace);
+        if (dynamicPaceFlag && target && target.predictedPace) {
             paceMode = target.predictedPace;
         }
 
@@ -555,11 +556,12 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
     return { pastRaces: pastRaceList, validATVs, localMax };
 };
 
-window.calculateATVFromStructured = function(horses, target, ratio) {
+window.calculateATVFromStructured = function(horses, target, ratio, calcOptions) {
     let results = [];
     let maxRacesIdx = 0;
     let auditErrors = [];
     let auditWarnings = [];
+    let dynamicPaceOpt = (calcOptions && calcOptions.useDynamicPace !== undefined) ? calcOptions.useDynamicPace : undefined;
 
     try {
         let targetCourseData = { ratioId: "02", locFactor: 0.00, cFactor: 0.020, staminaPenalty: 1.00 };
@@ -597,7 +599,7 @@ window.calculateATVFromStructured = function(horses, target, ratio) {
 
             let turfData = window.checkTurfSpecialist(raceData.validATVs, target);
             let paceData = window.calcPaceAndStyle(raceData.validATVs);
-            let aggData = window.calcAggregateATVs(raceData.validATVs, paceData.avgPosRatio, cFactor, target);
+            let aggData = window.calcAggregateATVs(raceData.validATVs, paceData.avgPosRatio, cFactor, target, dynamicPaceOpt);
             let intervalHtml = window.formatIntervalHtml(intervalText);
 
             results.push({
@@ -897,19 +899,25 @@ window.analyzeWeightRule = function(results, target) {
     return { isFlatRace, flatBaseWeight, baseWeights, avgActualW, actualWeights };
 };
 
-window.computeScoreAnalysis = function(metrics, selectedRatios, thresholdInput) {
+window.computeScoreAnalysisFromData = function(ratiosData, metrics, selectedRatios, thresholdInput) {
     let isAllMode = (thresholdInput === 'ALL');
     let threshold = 0;
     if (!isAllMode) {
         threshold = parseFloat(thresholdInput);
         if (isNaN(threshold) || threshold <= 0) {
-            alert("正しい閾値(0より大きい数値)を入力してください。");
             return null;
         }
     }
 
+    if (!ratiosData || !Array.isArray(metrics) || metrics.length === 0 || !Array.isArray(selectedRatios) || selectedRatios.length === 0) {
+        return [];
+    }
+
     let horseScores = {};
-    let baseData = window.processedData['03'].results;
+    let baseEntry = (ratiosData['03'] && Array.isArray(ratiosData['03'].results))
+        ? ratiosData['03']
+        : ratiosData[selectedRatios[0]];
+    let baseData = (baseEntry && Array.isArray(baseEntry.results)) ? baseEntry.results : [];
     
     baseData.forEach(h => {
         horseScores[h.horseId] = {
@@ -929,7 +937,9 @@ window.computeScoreAnalysis = function(metrics, selectedRatios, thresholdInput) 
 
     metrics.forEach(metric => {
         selectedRatios.forEach(ratioId => {
-            let data = window.processedData[ratioId].results;
+            let entry = ratiosData[ratioId];
+            if (!entry || !Array.isArray(entry.results)) return;
+            let data = entry.results;
             
             let minVal = Infinity;
             let maxVal = -Infinity;
@@ -985,4 +995,16 @@ window.computeScoreAnalysis = function(metrics, selectedRatios, thresholdInput) 
         });
 
     return sortedScores;
+};
+
+window.computeScoreAnalysis = function(metrics, selectedRatios, thresholdInput, ratiosData) {
+    let isAllMode = (thresholdInput === 'ALL');
+    if (!isAllMode) {
+        let threshold = parseFloat(thresholdInput);
+        if (isNaN(threshold) || threshold <= 0) {
+            alert("正しい閾値(0より大きい数値)を入力してください。");
+            return null;
+        }
+    }
+    return window.computeScoreAnalysisFromData(ratiosData || window.processedData, metrics, selectedRatios, thresholdInput);
 };

@@ -639,7 +639,7 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
     }
 };
 
-window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
+window.renderUI = function(target, hasAuditIssues, allAuditErrors, allAuditWarnings) {
     let weightText = "計算中...";
     let paceLabel = target.predictedPace === "SLOW" ? "スロー" : (target.predictedPace === "HIGH" ? "ハイ" : "ミドル");
     let paceBtnText = window.useDynamicPace ? `✓ ${paceLabel}` : `－ ${paceLabel}`;
@@ -657,6 +657,25 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
     }
 
     let resultHTML = window.renderSummaryBlockHTML(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors);
+
+    if (!hasAuditIssues && Array.isArray(allAuditWarnings) && allAuditWarnings.length > 0) {
+        let firstWarningText = allAuditWarnings[0];
+        let warningListHtml = "";
+        allAuditWarnings.forEach(warn => {
+            warningListHtml += `<li>${window.escapeHtml(warn)}</li>`;
+        });
+        resultHTML += `
+            <div class="audit-error-card" style="border-left-color: #e67e22; background: #fef5e7;">
+                <div class="error-first" style="color: #d35400;">⚠️ 入力データの警告（${allAuditWarnings.length} 件）: ${window.escapeHtml(firstWarningText)}</div>
+                <details>
+                    <summary>すべての警告（全 ${allAuditWarnings.length} 件）を確認する</summary>
+                    <ul class="error-list">
+                        ${warningListHtml}
+                    </ul>
+                </details>
+            </div>
+        `;
+    }
 
     if (!hasAuditIssues) {
         resultHTML += window.renderPaceBlockHTML(target);
