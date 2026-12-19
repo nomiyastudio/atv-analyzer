@@ -3,38 +3,38 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '..');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+const srcPath = path.join(rootDir, 'bookmarklet_src.js');
+const outPath = path.join(rootDir, 'bookmarklet.txt');
 
-const srcPath = path.join(repoRoot, 'bookmarklet_src.js');
-const outPath = path.join(repoRoot, 'bookmarklet.txt');
-const checkMode = process.argv.includes('--check');
-
-function extractSection(src, name) {
-    const startMarker = `/* === ${name}_START === */`;
-    const endMarker = `/* === ${name}_END === */`;
-    const s = src.indexOf(startMarker);
-    const e = src.indexOf(endMarker);
-    if (s === -1 || e === -1 || e <= s) {
-        throw new Error(`bookmarklet_src.js にマーカー ${name} が見つかりません。`);
+function extractSection(src, sectionName) {
+    const startMarker = `/* === ${sectionName}_START === */`;
+    const endMarker = `/* === ${sectionName}_END === */`;
+    const startIdx = src.indexOf(startMarker);
+    const endIdx = src.indexOf(endMarker);
+    if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+        throw new Error(`マーカー区間が見つかりません: ${sectionName}`);
     }
-    const body = src.slice(s + startMarker.length, e);
-    return body
+    return src.slice(startIdx + startMarker.length, endIdx);
+}
+
+function minifyLines(sectionText) {
+    return sectionText
         .split(/\r?\n/)
         .map(line => line.trim())
-        .filter(Boolean)
+        .filter(line => line.length > 0)
         .join('');
 }
 
-function buildOneLine(parts, runnerCall) {
-    const jsBody = `(function () {'use strict';${parts.join('')}try {var data = extractAtvData();${runnerCall}(data);} catch (err) {alert('データ抽出エラー: ' + (err && err.message ? err.message : err));}})();`;
-    // Syntax check generated JS using Node's vm.Script
-    new vm.Script(jsBody, { filename: `bookmarklet-${runnerCall}.js` });
-    return `javascript:${jsBody}`;
+function buildOneLiner(parts, callExpr, label) {
+    const body = parts.map(minifyLines).join('') + callExpr;
+    const jsCode = `(function () {'use strict';${body}})();`;
+    new vm.Script(jsCode, { filename: `bookmarklet_${label}.js` });
+    return 'javascript:' + jsCode;
 }
 
-function buildDocument(src) {
+function generateBookmarkletText(src) {
     const sendConfig = extractSection(src, 'SEND_CONFIG');
     const commonExtract = extractSection(src, 'COMMON_EXTRACT');
     const commonUi = extractSection(src, 'COMMON_UI');
@@ -42,9 +42,21 @@ function buildDocument(src) {
     const downloadSection = extractSection(src, 'DOWNLOAD');
     const sendSection = extractSection(src, 'SEND');
 
-    const sendLine = buildOneLine([sendConfig, commonExtract, sendSection], 'sendToAnalyzer');
-    const copyLine = buildOneLine([commonExtract, commonUi, copySection], 'copyJsonToClipboard');
-    const downloadLine = buildOneLine([commonExtract, commonUi, downloadSection], 'downloadJsonFile');
+    const sendLine = buildOneLiner(
+        [sendConfig, commonExtract, sendSection],
+        "try {var data = extractAtvData();sendToAnalyzer(data);} catch (err) {alert('データ抽出エラー: ' + (err && err.message ? err.message : err));}",
+        'send'
+    );
+    const copyLine = buildOneLiner(
+        [commonExtract, commonUi, copySection],
+        "try {var data = extractAtvData();copyJsonToClipboard(data);} catch (err) {alert('データ抽出エラー: ' + (err && err.message ? err.message : err));}",
+        'copy'
+    );
+    const downloadLine = buildOneLiner(
+        [commonExtract, commonUi, downloadSection],
+        "try {var data = extractAtvData();downloadJsonFile(data);} catch (err) {alert('データ抽出エラー: ' + (err && err.message ? err.message : err));}",
+        'download'
+    );
 
     const lines = [
         '================================================================================',
@@ -144,56 +156,28 @@ function buildDocument(src) {
         ''
     ];
 
-    return {
-        text: lines.join('\r\n'),
-        modes: {
-            send: sendLine,
-            copy: copyLine,
-            download: downloadLine
-        }
-    };
+    return lines.join('\r\n');
 }
 
-function firstDiffIndex(a, b) {
-    const len = Math.min(a.length, b.length);
-    for (let i = 0; i < len; i++) {
-        if (a[i] !== b[i]) return i;
-    }
-    return a.length === b.length ? -1 : len;
-}
-
+const isCheck = process.argv.includes('--check');
 const src = fs.readFileSync(srcPath, 'utf8');
-const generated = buildDocument(src);
+const generated = generateBookmarkletText(src);
 
-if (checkMode) {
+if (isCheck) {
     if (!fs.existsSync(outPath)) {
-        console.error('DIFF: bookmarklet.txt が存在しません。');
+        console.error('CHECK FAILED: bookmarklet.txt が存在しません。');
         process.exit(1);
     }
-    const current = fs.readFileSync(outPath, 'utf8');
-    if (generated.text === current) {
-        console.log(`OK: bookmarklet.txt is up to date (send=${generated.modes.send.length}, copy=${generated.modes.copy.length}, download=${generated.modes.download.length})`);
-        process.exit(0);
+    const existing = fs.readFileSync(outPath, 'utf8');
+    const normGen = generated.replace(/\r\n/g, '\n');
+    const normExt = existing.replace(/\r\n/g, '\n');
+    if (normGen !== normExt) {
+        console.error('CHECK FAILED: bookmarklet.txt が bookmarklet_src.js の生成結果と一致しません。');
+        process.exit(1);
     }
-    const curLines = current.split(/\r?\n/);
-    const genLines = generated.text.split(/\r?\n/);
-    const maxLines = Math.max(curLines.length, genLines.length);
-    const labelMap = { 42: '[1] send', 66: '[2] copy', 94: '[3] download' };
-    let diffCount = 0;
-    for (let i = 0; i < maxLines; i++) {
-        const c = curLines[i] ?? '';
-        const g = genLines[i] ?? '';
-        if (c !== g) {
-            diffCount++;
-            const lineNo = i + 1;
-            const label = labelMap[lineNo] || `line ${lineNo}`;
-            const idx = firstDiffIndex(c, g);
-            console.error(`DIFF at ${label}: currentLen=${c.length}, generatedLen=${g.length}, firstDiffOffset=${idx}`);
-        }
-    }
-    console.error(`FAILED: ${diffCount} line(s) differ between bookmarklet.txt and generated output.`);
-    process.exit(1);
+    console.log('OK: bookmarklet.txt matches bookmarklet_src.js (send / copy / download syntax valid)');
+    process.exit(0);
 }
 
-fs.writeFileSync(outPath, generated.text, 'utf8');
-console.log(`Generated bookmarklet.txt (send=${generated.modes.send.length}, copy=${generated.modes.copy.length}, download=${generated.modes.download.length})`);
+fs.writeFileSync(outPath, generated, 'utf8');
+console.log(`Generated: ${outPath} (${generated.length} chars)`);

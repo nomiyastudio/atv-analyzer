@@ -118,13 +118,14 @@ window.drawRulerLabels = function() {
 window.addEventListener('load', window.drawRulerLabels);
 
 window.renderSummaryBlockHTML = function(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors) {
+    const esc = window.escapeHtml;
     return `
         <div class="summary-block">
             <h3>レース条件</h3>
             <div class="cond-container">
-                <span><b>条件:</b> ${window.escapeHtml(target.distance)}m / ${window.escapeHtml(target.trackType)}</span>
-                <span><b>基準斤量:</b> ${window.escapeHtml(weightText)} / ${window.escapeHtml(target.location)}</span>
-                <button class="action-btn btn-pace-toggle ${paceBtnClass}" onclick="window.togglePaceMode()" title="${window.escapeHtml(paceTitle)}">${window.escapeHtml(paceBtnText)}</button>
+                <span><b>条件:</b> ${esc(target.distance)}m / ${esc(target.trackType)}</span>
+                <span><b>基準斤量:</b> ${esc(weightText)} / ${esc(target.location)}</span>
+                <button class="action-btn btn-pace-toggle ${esc(paceBtnClass)}" onclick="window.togglePaceMode()" title="${esc(paceTitle)}">${esc(paceBtnText)}</button>
             </div>
         </div>
     `;
@@ -156,10 +157,12 @@ window.renderPaceBlockHTML = function(target) {
                 let textCol = window.getTextColor(rgb);
                 let borderCol = window.rgbToHex(window.darken(rgb));
                 let wColor = window.getWakuColor(h.horseNo, totalHorses);
-                let wakuBadge = `<span class="waku-badge-ui" style="background-color:${wColor.bg}; color:${wColor.text}; border-color:${wColor.border};">${window.escapeHtml(h.horseNo)}</span>`;
-                paceHtml += `<li class="pace-horse-item" title="${window.escapeHtml(h.horseNo)}. ${window.escapeHtml(h.horseName)}">
+                let safeNo = window.escapeHtml(h.horseNo);
+                let safeName = window.escapeHtml(h.horseName);
+                let wakuBadge = `<span class="waku-badge-ui" style="background-color:${wColor.bg}; color:${wColor.text}; border-color:${wColor.border};">${safeNo}</span>`;
+                paceHtml += `<li class="pace-horse-item" title="${safeNo}. ${safeName}">
                     ${wakuBadge}
-                    <span class="pace-horse-name" style="background-color:${hex}; color:${textCol}; border-color:${borderCol};">${window.escapeHtml(h.horseName)}</span>
+                    <span class="pace-horse-name" style="background-color:${hex}; color:${textCol}; border-color:${borderCol};">${safeName}</span>
                 </li>`;
             });
         }
@@ -284,17 +287,18 @@ window.sortHorseResults = function(res, sortType, globalSortDirection) {
 };
 
 window.formatAtvDetail = function(race, target) {
-    let escapedLoc = window.escapeHtml(race.pLoc);
-    let escapedTrack = window.escapeHtml(race.pTrack);
-    let escapedDist = window.escapeHtml(race.pDist);
-    let locStr = race.pLoc === target.location ? `<span class="match-highlight">${escapedLoc}</span>` : escapedLoc;
-    let distStr = race.pDist === target.distance ? `<span class="match-highlight">${escapedTrack}${escapedDist}m</span>` : `${escapedTrack}${escapedDist}m`;
+    const esc = window.escapeHtml;
+    let safeLoc = esc(race.pLoc);
+    let safeTrack = esc(race.pTrack);
+    let safeDist = esc(race.pDist);
+    let locStr = race.pLoc === target.location ? `<span class="match-highlight">${safeLoc}</span>` : safeLoc;
+    let distStr = race.pDist === target.distance ? `<span class="match-highlight">${safeTrack}${safeDist}m</span>` : `${safeTrack}${safeDist}m`;
     let limitMark = race.isLimited ? `<span style="color:#e74c3c; font-size:10px; font-weight:bold; margin-left:2px;">[限]</span>` : "";
     
     let passedMark = "";
     if (race.passedCount !== null && race.passedCount !== undefined) {
         if (race.passedCount > 0) {
-            passedMark = ` <span style="color:#e74c3c; font-weight:bold;">↑${race.passedCount}</span>`;
+            passedMark = ` <span style="color:#e74c3c; font-weight:bold;">↑${esc(race.passedCount)}</span>`;
         } else if (race.passedCount === 0) {
             passedMark = ` <span style="color:#7f8c8d;">±0</span>`;
         }
@@ -306,7 +310,7 @@ window.formatAtvDetail = function(race, target) {
             <span style="font-weight:bold; font-size:14px; color:var(--primary-color);">${race.atv.toFixed(2)}${limitMark}</span>
             <span style="font-size:10px; color:#888;">${isNaN(parseFloat(race.f3b)) ? "-" : parseFloat(race.f3b).toFixed(1)}</span>
         </div>
-        <span style="font-size:10px; color:#666;">${window.escapeHtml(race.date)} ${locStr} ${race.pWeight.toFixed(1)}kg<br>${window.escapeHtml(race.pCond)} ${distStr}${passedMark}</span>`;
+        <span style="font-size:10px; color:#666;">${esc(race.date)} ${locStr} ${race.pWeight.toFixed(1)}kg<br>${esc(race.pCond)} ${distStr}${passedMark}</span>`;
 };
 
 window.renderAvgRanking = function(ratioId) {
@@ -411,7 +415,7 @@ window.renderAvgRanking = function(ratioId) {
         let isPaceSetter = hasNige ? (h.styleClass === 1) : (h.styleClass === 2 && h.avgPosRatio === minPaceRatio && h.avgPosRatio !== null);
         let paceTdClass = isPaceSetter ? "pace-td-setter" : "pace-td-normal";
         html += `<tr>
-            <td class="waku-cell-box" style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border-color:${wakuColor.border};">${wakuColor.waku}</td>
+            <td class="waku-cell-box" style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border-color:${wakuColor.border};">${window.escapeHtml(wakuColor.waku)}</td>
             <td class="umaban-cell-box ${sortType === 'horseNo' ? 'font-weight-bold' : ''}">${window.escapeHtml(h.horseNo)}</td>
             <td class="align-left">${window.escapeHtml(h.horseName)}${exceptionMark}</td>
             <td class="weight-cell-box"><span class="${weightClass}">${h.currentWeight.toFixed(1)}</span></td>
@@ -555,7 +559,7 @@ window.runScoreAnalysis = function() {
     if (sortedScores.length === 0) {
         let isAllMode = (thresholdInput === 'ALL');
         let threshold = isAllMode ? 0 : parseFloat(thresholdInput);
-        document.getElementById('scoreResultContainer').innerHTML = `<p style="text-align:center; color:#e74c3c; font-size:13px; font-weight:bold; padding:20px 0;">設定した閾値(${threshold})以内に該当する馬はいませんでした。</p>`;
+        document.getElementById('scoreResultContainer').innerHTML = `<p style="text-align:center; color:#e74c3c; font-size:13px; font-weight:bold; padding:20px 0;">設定した閾値(${window.escapeHtml(threshold)})以内に該当する馬はいませんでした。</p>`;
         return;
     }
 
@@ -613,7 +617,7 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
 
         html += `<tr>
             <td style="font-weight:bold; color:#555; text-align:center;">${h.totalScore >= 0 ? rank : '-'}</td>
-            <td style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border:1px solid ${wakuColor.border}; font-weight:bold; text-align:center;">${wakuColor.waku}</td>
+            <td style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border:1px solid ${wakuColor.border}; font-weight:bold; text-align:center;">${window.escapeHtml(wakuColor.waku)}</td>
             <td style="font-weight:bold; text-align:center;">${window.escapeHtml(h.horseNo)}</td>
             <td class="align-left" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${window.escapeHtml(h.horseName)}</td>
             <td style="color:${paceColor}; font-weight:bold; text-align:center;">${window.escapeHtml(paceText)}</td>
@@ -639,7 +643,80 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
     }
 };
 
-window.renderUI = function(target, hasAuditIssues, allAuditErrors, allAuditWarnings) {
+window.renderValidationCardHTML = function(validationResult) {
+    if (!validationResult || typeof validationResult !== 'object') return '';
+    const errors = Array.isArray(validationResult.errors) ? validationResult.errors : [];
+    const warnings = Array.isArray(validationResult.warnings) ? validationResult.warnings : [];
+    if (errors.length === 0 && warnings.length === 0) return '';
+    if (errors.length > 0) return '';
+
+    const esc = window.escapeHtml;
+    const listHtml = warnings.map(item => {
+        const msg = esc(item.message);
+        const pathText = item.path ? `<span class="validation-path">(${esc(item.path)} / ${esc(item.code)})</span>` : '';
+        return `<li>${msg}${pathText}</li>`;
+    }).join('');
+
+    return `
+        <div class="validation-card validation-card-warning">
+            <div class="validation-card-title">⚠️ 入力データの警告（${warnings.length}件）: 既定値で解析を継続しました</div>
+            <details>
+                <summary>警告の詳細を確認する</summary>
+                <ul class="validation-list">
+                    ${listHtml}
+                </ul>
+            </details>
+        </div>
+    `;
+};
+
+window.renderValidationStopUI = function(validationResult) {
+    const errors = (validationResult && Array.isArray(validationResult.errors)) ? validationResult.errors : [];
+    const warnings = (validationResult && Array.isArray(validationResult.warnings)) ? validationResult.warnings : [];
+    const esc = window.escapeHtml;
+    const firstError = errors.length > 0 ? esc(errors[0].message) : '入力データの形式に致命的な問題があります。';
+    const errorListHtml = errors.map(item => {
+        const pathText = item.path ? `<span class="validation-path">(${esc(item.path)} / ${esc(item.code)})</span>` : '';
+        return `<li>${esc(item.message)}${pathText}</li>`;
+    }).join('');
+
+    let warningDetailsHtml = '';
+    if (warnings.length > 0) {
+        const warningListHtml = warnings.map(item => {
+            const pathText = item.path ? `<span class="validation-path">(${esc(item.path)} / ${esc(item.code)})</span>` : '';
+            return `<li>${esc(item.message)}${pathText}</li>`;
+        }).join('');
+        warningDetailsHtml = `
+            <details style="margin-top:8px;">
+                <summary>併記された警告（全 ${warnings.length} 件）を確認する</summary>
+                <ul class="validation-list">
+                    ${warningListHtml}
+                </ul>
+            </details>
+        `;
+    }
+
+    return `
+        <div class="pattern-block">
+            <div class="stop-analysis-container">
+                <h3 class="stop-title">⚠ 解析停止</h3>
+                <p class="stop-msg-main">入力データの検証エラーが検出されたため、解析を停止しました。</p>
+                <div class="validation-card validation-card-error">
+                    <div class="validation-card-title">⚠️ 停止理由: ${firstError}</div>
+                    <details open>
+                        <summary>すべての入力エラー（全 ${errors.length} 件）</summary>
+                        <ul class="validation-list">
+                            ${errorListHtml}
+                        </ul>
+                    </details>
+                    ${warningDetailsHtml}
+                </div>
+            </div>
+        </div>
+    `;
+};
+
+window.renderUI = function(target, hasAuditIssues, allAuditErrors, validationResult) {
     let weightText = "計算中...";
     let paceLabel = target.predictedPace === "SLOW" ? "スロー" : (target.predictedPace === "HIGH" ? "ハイ" : "ミドル");
     let paceBtnText = window.useDynamicPace ? `✓ ${paceLabel}` : `－ ${paceLabel}`;
@@ -656,26 +733,8 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors, allAuditWarni
         }
     }
 
-    let resultHTML = window.renderSummaryBlockHTML(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors);
-
-    if (!hasAuditIssues && Array.isArray(allAuditWarnings) && allAuditWarnings.length > 0) {
-        let firstWarningText = allAuditWarnings[0];
-        let warningListHtml = "";
-        allAuditWarnings.forEach(warn => {
-            warningListHtml += `<li>${window.escapeHtml(warn)}</li>`;
-        });
-        resultHTML += `
-            <div class="audit-error-card" style="border-left-color: #e67e22; background: #fef5e7;">
-                <div class="error-first" style="color: #d35400;">⚠️ 入力データの警告（${allAuditWarnings.length} 件）: ${window.escapeHtml(firstWarningText)}</div>
-                <details>
-                    <summary>すべての警告（全 ${allAuditWarnings.length} 件）を確認する</summary>
-                    <ul class="error-list">
-                        ${warningListHtml}
-                    </ul>
-                </details>
-            </div>
-        `;
-    }
+    let resultHTML = window.renderValidationCardHTML(validationResult);
+    resultHTML += window.renderSummaryBlockHTML(target, hasAuditIssues, weightText, paceBtnText, paceBtnClass, paceTitle, allAuditErrors);
 
     if (!hasAuditIssues) {
         resultHTML += window.renderPaceBlockHTML(target);

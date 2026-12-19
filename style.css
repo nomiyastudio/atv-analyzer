@@ -424,6 +424,73 @@ textarea.input-data {
     line-height: 1.4;
 }
 
+.validation-card {
+    border-left: 4px solid #f39c12;
+    padding: 12px 14px;
+    border-radius: 4px;
+    margin: 0 auto 16px auto;
+    text-align: left;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.validation-card-warning {
+    border-left-color: #f39c12;
+    background: #fef9e7;
+    color: #5d4037;
+}
+
+.validation-card-error {
+    border-left-color: #e74c3c;
+    background: #fdf2e9;
+    max-width: 800px;
+    margin-top: 15px;
+    margin-bottom: 0;
+}
+
+.validation-card-title {
+    font-weight: bold;
+    font-size: 14px;
+    margin-bottom: 6px;
+    line-height: 1.4;
+}
+
+.validation-card-warning .validation-card-title {
+    color: #b7791f;
+}
+
+.validation-card-error .validation-card-title {
+    color: #e74c3c;
+}
+
+.validation-card details summary {
+    color: #555;
+    font-weight: bold;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.validation-list {
+    font-size: 13px;
+    color: #333;
+    margin: 8px 0 0 0;
+    padding-left: 20px;
+}
+
+.validation-list li {
+    margin-bottom: 4px;
+    word-break: break-word;
+    line-height: 1.4;
+}
+
+.validation-path {
+    font-family: monospace;
+    font-size: 11px;
+    color: #666;
+    margin-left: 6px;
+}
+
 .summary-block .cond-container {
     margin-top: 10px;
     margin-bottom: 0;

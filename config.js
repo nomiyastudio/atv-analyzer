@@ -47,11 +47,6 @@ window.ATV_CONFIG = {
             GRADE:   0.970,
             DEFAULT: 1.020
         }
-    },
-    AUTO_SCORE_PROFILE: {
-        metrics: ['adjWeighted', 'adjCentral', 'weightedATV', 'centralATV'],
-        ratios: ['00', '01', '02', '03', '04', '05'],
-        threshold: 'ALL'
     }
 };
 

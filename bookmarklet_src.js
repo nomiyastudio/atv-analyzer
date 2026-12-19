@@ -616,6 +616,116 @@
         };
     }
 
+    function detectPageKind(hostname) {
+        var host = String(hostname || '').toLowerCase();
+        if (host === 'race.netkeiba.com') return 'jra_pc';
+        if (host === 'race.sp.netkeiba.com') return 'jra_sp';
+        if (host === 'nar.netkeiba.com') return 'nar_pc';
+        if (host === 'nar.sp.netkeiba.com') return 'nar_sp';
+        return 'unknown';
+    }
+
+    function sanitizeSourceUrl(href) {
+        var raw = String(href || '');
+        if (!raw) return '';
+        try {
+            var u = new URL(raw);
+            var raceId = u.searchParams.get('race_id');
+            return u.origin + u.pathname + (raceId ? ('?race_id=' + encodeURIComponent(raceId)) : '');
+        } catch (e) {
+            var noHash = raw.replace(/#.*$/, '');
+            var qIdx = noHash.indexOf('?');
+            if (qIdx === -1) return noHash;
+            var base = noHash.slice(0, qIdx);
+            var qs = noHash.slice(qIdx + 1).split('&');
+            for (var i = 0; i < qs.length; i++) {
+                var eq = qs[i].indexOf('=');
+                var k = eq === -1 ? qs[i] : qs[i].slice(0, eq);
+                if (k === 'race_id') {
+                    var v = eq === -1 ? '' : qs[i].slice(eq + 1);
+                    return v ? (base + '?race_id=' + v) : base;
+                }
+            }
+            return base;
+        }
+    }
+
+    function isSelfCheckBlank(val) {
+        return val === null || val === undefined || (typeof val === 'string' && val.trim() === '');
+    }
+
+    function buildSelfCheck(horses) {
+        var list = Array.isArray(horses) ? horses : [];
+        var horseCount = list.length;
+        var scratchedCount = 0;
+        var pastRaceCount = 0;
+        var missingHorseFieldCount = 0;
+        var missingPastRaceFieldCount = 0;
+
+        for (var i = 0; i < list.length; i++) {
+            var h = list[i];
+            if (!h || typeof h !== 'object') continue;
+            var keys = Object.keys(h);
+            var hp = '';
+            for (var ki = 0; ki < keys.length; ki++) {
+                var hm = keys[ki].match(/^(H\d+)_/);
+                if (hm) {
+                    hp = hm[1];
+                    break;
+                }
+            }
+            if (!hp) continue;
+
+            var isScratched = h[hp + '_IsScratched'] === true;
+            if (isScratched) scratchedCount++;
+
+            var hNo = h[hp + '_HorseNo'];
+            if (typeof hNo !== 'number' || !isFinite(hNo) || hNo <= 0) missingHorseFieldCount++;
+            if (isSelfCheckBlank(h[hp + '_HorseName'])) missingHorseFieldCount++;
+            if (isSelfCheckBlank(h[hp + '_Sex'])) missingHorseFieldCount++;
+            var age = h[hp + '_Age'];
+            if (typeof age !== 'number' || !isFinite(age) || age <= 0) missingHorseFieldCount++;
+            var cw = h[hp + '_CarriedWeight'];
+            if (typeof cw !== 'number' || !isFinite(cw) || cw <= 0) missingHorseFieldCount++;
+            if (!isScratched && isSelfCheckBlank(h[hp + '_JockeyName'])) missingHorseFieldCount++;
+
+            var pasts = Array.isArray(h[hp + '_PastRaces']) ? h[hp + '_PastRaces'] : [];
+            pastRaceCount += pasts.length;
+            for (var j = 0; j < pasts.length; j++) {
+                var p = pasts[j];
+                if (!p || typeof p !== 'object') continue;
+                var pKeys = Object.keys(p);
+                var pp = '';
+                for (var pki = 0; pki < pKeys.length; pki++) {
+                    var pm = pKeys[pki].match(/^(H\d+_P\d+)_/);
+                    if (pm) {
+                        pp = pm[1];
+                        break;
+                    }
+                }
+                if (!pp) continue;
+
+                var pDate = p[pp + '_RaceDate'];
+                if (isSelfCheckBlank(pDate) || pDate === '不明') missingPastRaceFieldCount++;
+                var pLoc = p[pp + '_Location'];
+                if (isSelfCheckBlank(pLoc) || pLoc === '不明') missingPastRaceFieldCount++;
+                if (isSelfCheckBlank(p[pp + '_TrackType'])) missingPastRaceFieldCount++;
+                var pDist = p[pp + '_Distance'];
+                if (typeof pDist !== 'number' || !isFinite(pDist) || pDist <= 0) missingPastRaceFieldCount++;
+                var pCw = p[pp + '_CarriedWeight'];
+                if (typeof pCw !== 'number' || !isFinite(pCw) || pCw <= 0) missingPastRaceFieldCount++;
+            }
+        }
+
+        return {
+            horseCount: horseCount,
+            scratchedCount: scratchedCount,
+            pastRaceCount: pastRaceCount,
+            missingHorseFieldCount: missingHorseFieldCount,
+            missingPastRaceFieldCount: missingPastRaceFieldCount
+        };
+    }
+
     function extractAtvData() {
         var dlList = document.querySelectorAll('div.HorseList_Wrapper > dl.HorseList');
         if (!dlList || dlList.length === 0) {
@@ -690,135 +800,13 @@
             Schema: 'atv_v1',
             Meta: {
                 extractedAt: new Date().toISOString(),
-                extractorVersion: EXTRACTOR_VERSION,
-                pageKind: detectPageKind(),
-                sourceUrl: buildSanitizedSourceUrl(),
+                extractorVersion: 1,
+                pageKind: detectPageKind(location && location.hostname ? location.hostname : ''),
+                sourceUrl: sanitizeSourceUrl(location && location.href ? location.href : ''),
                 selfCheck: buildSelfCheck(horses)
             },
             Race: race,
             Horses: horses
-        };
-    }
-
-    var EXTRACTOR_VERSION = 1;
-
-    function detectPageKind() {
-        var host = (typeof location !== 'undefined' && location.hostname) ? String(location.hostname).toLowerCase() : '';
-        if (host === 'race.netkeiba.com') return 'jra_pc';
-        if (host === 'race.sp.netkeiba.com') return 'jra_sp';
-        if (host === 'nar.netkeiba.com') return 'nar_pc';
-        if (host === 'nar.sp.netkeiba.com') return 'nar_sp';
-        if (host.indexOf('netkeiba.com') !== -1) {
-            var isNar = host.indexOf('nar.') !== -1;
-            var isSp = host.indexOf('.sp.') !== -1 || host.indexOf('sp.') === 0;
-            return (isNar ? 'nar_' : 'jra_') + (isSp ? 'sp' : 'pc');
-        }
-        return 'unknown';
-    }
-
-    function buildSanitizedSourceUrl() {
-        try {
-            var u = new URL(location.href);
-            var raceId = u.searchParams.get('race_id');
-            var base = u.origin + u.pathname;
-            return raceId ? (base + '?race_id=' + encodeURIComponent(raceId)) : base;
-        } catch (e) {
-            return '';
-        }
-    }
-
-    function findPrefixByRegex(obj, regex) {
-        if (!obj || typeof obj !== 'object') return '';
-        var keys = Object.keys(obj);
-        for (var i = 0; i < keys.length; i++) {
-            var m = keys[i].match(regex);
-            if (m) return m[1];
-        }
-        return '';
-    }
-
-    function isPresentString(val) {
-        return typeof val === 'string' && val.trim() !== '';
-    }
-
-    function buildSelfCheck(horses) {
-        var list = Array.isArray(horses) ? horses : [];
-        var horseCount = list.length;
-        var scratchedCount = 0;
-        var pastRaceCount = 0;
-        var missingHorseFieldCount = 0;
-        var missingPastRaceFieldCount = 0;
-
-        for (var i = 0; i < list.length; i++) {
-            var h = list[i];
-            var hp = findPrefixByRegex(h, /^(H\d+)_/);
-            if (!hp) {
-                missingHorseFieldCount++;
-                continue;
-            }
-            var pastList = Array.isArray(h[hp + '_PastRaces']) ? h[hp + '_PastRaces'] : [];
-            pastRaceCount += pastList.length;
-
-            if (h[hp + '_IsScratched']) {
-                scratchedCount++;
-                continue;
-            }
-
-            var horseNo = h[hp + '_HorseNo'];
-            var horseName = h[hp + '_HorseName'];
-            var sex = h[hp + '_Sex'];
-            var age = h[hp + '_Age'];
-            var cw = h[hp + '_CarriedWeight'];
-            var horseMissing = (
-                horseNo === null || horseNo === undefined || String(horseNo).trim() === '' ||
-                !isPresentString(horseName) ||
-                !isPresentString(sex) ||
-                age === null || age === undefined || !isFinite(Number(age)) ||
-                cw === null || cw === undefined || !isFinite(Number(cw))
-            );
-            if (horseMissing) {
-                missingHorseFieldCount++;
-            }
-
-            for (var j = 0; j < pastList.length; j++) {
-                var p = pastList[j];
-                var pp = findPrefixByRegex(p, /^(H\d+_P\d+)_/);
-                if (!pp || pp.indexOf(hp + '_') !== 0) {
-                    missingPastRaceFieldCount++;
-                    continue;
-                }
-                var pDate = p[pp + '_RaceDate'];
-                var pLoc = p[pp + '_Location'];
-                var pTrack = p[pp + '_TrackType'];
-                var pDist = p[pp + '_Distance'];
-                var pastMissing = (
-                    !isPresentString(pDate) || pDate.trim() === '不明' ||
-                    !isPresentString(pLoc) || pLoc.trim() === '不明' ||
-                    !isPresentString(pTrack) ||
-                    pDist === null || pDist === undefined || !isFinite(Number(pDist)) || Number(pDist) <= 0
-                );
-                if (pastMissing) {
-                    missingPastRaceFieldCount++;
-                }
-            }
-        }
-
-        return {
-            horseCount: horseCount,
-            scratchedCount: scratchedCount,
-            pastRaceCount: pastRaceCount,
-            missingHorseFieldCount: missingHorseFieldCount,
-            missingPastRaceFieldCount: missingPastRaceFieldCount
-        };
-    }
-
-    if (typeof window !== 'undefined') {
-        window.ATV_EXTRACTOR = {
-            version: EXTRACTOR_VERSION,
-            extractAtvData: extractAtvData,
-            buildSelfCheck: buildSelfCheck,
-            detectPageKind: detectPageKind,
-            buildSanitizedSourceUrl: buildSanitizedSourceUrl
         };
     }
     /* === COMMON_EXTRACT_END === */
@@ -994,18 +982,16 @@
     }
     /* === SEND_END === */
 
-    if (!(typeof window !== 'undefined' && window.__ATV_EXTRACT_ONLY__)) {
-        try {
-            var data = extractAtvData();
-            if (BOOKMARKLET_MODE === 'copy') {
-                copyJsonToClipboard(data);
-            } else if (BOOKMARKLET_MODE === 'download') {
-                downloadJsonFile(data);
-            } else {
-                sendToAnalyzer(data);
-            }
-        } catch (err) {
-            alert('データ抽出エラー: ' + (err && err.message ? err.message : err));
+    try {
+        var data = extractAtvData();
+        if (BOOKMARKLET_MODE === 'copy') {
+            copyJsonToClipboard(data);
+        } else if (BOOKMARKLET_MODE === 'download') {
+            downloadJsonFile(data);
+        } else {
+            sendToAnalyzer(data);
         }
+    } catch (err) {
+        alert('データ抽出エラー: ' + (err && err.message ? err.message : err));
     }
 })();
