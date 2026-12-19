@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -807,6 +808,352 @@ await test('main.js legacy manual input, bookmarklet hash, saveProject, and load
     assert.strictEqual(window.currentInputMode, 'json');
     assert.strictEqual(event.target.value, '');
     assert.strictEqual(window.lastAnalysisResult.status, 'ok');
+});
+
+// 7. Part 3a bookmarklet extractor Meta / selfCheck / build check tests
+function loadExtractorContext(href = 'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111&rf=top&token=secret#frag', mockDlList = []) {
+    const parsedUrl = new URL(href);
+    const alerts = [];
+    const location = {
+        href: parsedUrl.href,
+        hostname: parsedUrl.hostname,
+        origin: parsedUrl.origin,
+        pathname: parsedUrl.pathname,
+        search: parsedUrl.search
+    };
+    const document = {
+        title: '2026年5月10日 東京11R ダミー特別(G3)',
+        querySelectorAll(sel) {
+            if (sel === 'div.HorseList_Wrapper > dl.HorseList') return mockDlList;
+            return [];
+        },
+        querySelector() { return null; },
+        getElementById() { return null; },
+        createElement() { return { style: {}, textContent: '', setAttribute() {}, appendChild() {} }; },
+        body: { appendChild() {}, removeChild() {} }
+    };
+    const window = {
+        __ATV_EXTRACT_ONLY__: true,
+        document,
+        location,
+        open() { throw new Error('window.open must not be called in extract-only mode'); },
+        addEventListener() {},
+        removeEventListener() {},
+        alert(msg) { alerts.push(msg); }
+    };
+    const ctx = vm.createContext({
+        window,
+        document,
+        location,
+        URL,
+        URLSearchParams,
+        Date,
+        JSON,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        Error,
+        isFinite,
+        isNaN,
+        parseInt,
+        parseFloat,
+        encodeURIComponent,
+        alert: window.alert,
+        navigator: {}
+    });
+    const code = fs.readFileSync(path.join(repoRoot, 'bookmarklet_src.js'), 'utf8');
+    vm.runInContext(code, ctx, { filename: 'bookmarklet_src.js' });
+    return { window, alerts, location };
+}
+
+function makeMockDl({ horseNo, waku, name, sexAge, weight, isScratched = false, pastRaces = [] }) {
+    const makeEl = (text, cls = '', href = '') => ({
+        textContent: text,
+        className: cls,
+        classList: { contains: (c) => cls.split(/\s+/).includes(c) },
+        getAttribute: (k) => (k === 'href' ? href : ''),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        cloneNode: () => ({ textContent: text, querySelector: () => null })
+    });
+    const pastLis = pastRaces.map(pr => ({
+        querySelector(sel) {
+            if (sel === 'span.Data01') return makeEl(pr.data01 || '');
+            if (sel === 'span.Data09') return makeEl(pr.data09 || '');
+            if (sel === 'span.Data11') return makeEl(pr.data11 || '');
+            if (sel === 'span.Data15') return makeEl(pr.data15 || '');
+            if (sel === 'span.Data19') return makeEl(pr.data19 || '');
+            if (sel === 'span.Data21') return makeEl(pr.data21 || '');
+            return null;
+        },
+        querySelectorAll() { return []; }
+    }));
+    const jockeyDd = {
+        textContent: '',
+        querySelector(sel) {
+            if (sel === 'span.Barei') return makeEl(sexAge || '');
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel === ':scope > span') return [makeEl(weight || '', '')];
+            return [];
+        }
+    };
+    return {
+        textContent: '',
+        classList: { contains: (c) => (c === 'Cancel' && isScratched) },
+        querySelector(sel) {
+            if (sel === 'dt.Waku_Horse') return makeEl(horseNo !== undefined && horseNo !== null ? String(horseNo) : '');
+            if (sel === 'dt.orderfix:not(.Waku_Horse)') return makeEl(waku !== undefined && waku !== null ? String(waku) : '');
+            if (sel === 'dt.HorseName a') return makeEl(name || '', '', '/horse/2022100001');
+            if (sel === 'dd.Jockey') return jockeyDd;
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel === 'dd.Past_Wrapper > ul.Past_Direction > li.Past') return pastLis;
+            return [];
+        }
+    };
+}
+
+await test('bookmarklet_src.js exposes ATV_EXTRACTOR, detects pageKind, sanitizes sourceUrl, and counts selfCheck accurately', () => {
+    const mockDls = [
+        makeMockDl({
+            horseNo: 1, waku: 1, name: '正常馬', sexAge: '牡4 鹿毛', weight: '57.0',
+            pastRaces: [
+                { data01: '04/12 東京 11R', data09: '芝2000', data11: '良', data15: '57.0', data19: '35.1', data21: '34.8' },
+                { data01: '不明', data09: '', data11: '良', data15: '57.0', data19: '35.1', data21: '34.8' }
+            ]
+        }),
+        makeMockDl({
+            horseNo: 2, waku: 2, name: '', sexAge: '牝4', weight: '55.0',
+            pastRaces: [
+                { data01: '03/15 中山 10R', data09: '芝1800', data11: '良', data15: '55.0', data19: '35.2', data21: '34.9' }
+            ]
+        }),
+        makeMockDl({
+            horseNo: 3, waku: 3, name: '取消馬', sexAge: '牡5', weight: '58.0', isScratched: true,
+            pastRaces: [
+                { data01: '不明', data09: '', data11: '良', data15: '58.0', data19: '35.5', data21: '35.0' }
+            ]
+        })
+    ];
+    const { window, alerts } = loadExtractorContext(
+        'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111&rf=top&secret=abc#section',
+        mockDls
+    );
+    assert.deepStrictEqual(alerts, []);
+    assert.ok(window.ATV_EXTRACTOR && window.ATV_EXTRACTOR.version === 1);
+
+    const extracted = toPlain(window.ATV_EXTRACTOR.extractAtvData());
+    assert.strictEqual(extracted.Schema, 'atv_v1');
+    assert.ok(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(extracted.Meta.extractedAt));
+    assert.strictEqual(extracted.Meta.extractorVersion, 1);
+    assert.strictEqual(extracted.Meta.pageKind, 'jra_pc');
+    assert.strictEqual(extracted.Meta.sourceUrl, 'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111');
+    assert.deepStrictEqual(extracted.Meta.selfCheck, {
+        horseCount: 3,
+        scratchedCount: 1,
+        pastRaceCount: 4,
+        missingHorseFieldCount: 1,
+        missingPastRaceFieldCount: 1
+    });
+
+    // Verify all 4 pageKind variants
+    assert.strictEqual(loadExtractorContext('https://race.sp.netkeiba.com/?race_id=1').window.ATV_EXTRACTOR.detectPageKind(), 'jra_sp');
+    assert.strictEqual(loadExtractorContext('https://nar.netkeiba.com/?race_id=1').window.ATV_EXTRACTOR.detectPageKind(), 'nar_pc');
+    assert.strictEqual(loadExtractorContext('https://nar.sp.netkeiba.com/?race_id=1').window.ATV_EXTRACTOR.detectPageKind(), 'nar_sp');
+    assert.strictEqual(loadExtractorContext('https://example.com/test?foo=bar').window.ATV_EXTRACTOR.buildSanitizedSourceUrl(), 'https://example.com/test');
+});
+
+await test('analysis-core.js accepts JSON with and without Meta and warns on Meta.selfCheck issues', () => {
+    const { window } = createContext(false);
+
+    const withoutMeta = clone(dummy);
+    const resWithout = stripGeneratedAt(window.runAtvAnalysis(withoutMeta, { strictness: 'strict' }));
+    assert.strictEqual(resWithout.status, 'ok');
+    assert.deepStrictEqual(resWithout.audit.warnings, []);
+
+    const withGoodMeta = clone(dummy);
+    withGoodMeta.Meta = {
+        extractedAt: '2026-12-19T07:55:00.000Z',
+        extractorVersion: 1,
+        pageKind: 'jra_pc',
+        sourceUrl: 'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111',
+        selfCheck: {
+            horseCount: 5,
+            scratchedCount: 1,
+            pastRaceCount: 21,
+            missingHorseFieldCount: 0,
+            missingPastRaceFieldCount: 0
+        }
+    };
+    const resWithGood = stripGeneratedAt(window.runAtvAnalysis(withGoodMeta, { strictness: 'strict' }));
+    assert.deepStrictEqual(resWithGood, resWithout);
+
+    const withBadMeta = clone(withGoodMeta);
+    withBadMeta.Meta.selfCheck = {
+        horseCount: 4,
+        scratchedCount: 0,
+        pastRaceCount: 19,
+        missingHorseFieldCount: 2,
+        missingPastRaceFieldCount: 3
+    };
+    const resWithBad = window.runAtvAnalysis(withBadMeta, { strictness: 'strict' });
+    assert.strictEqual(resWithBad.status, 'ok');
+    const codes = resWithBad.audit.warnings.map(w => w.code);
+    for (const c of [
+        'META_SELF_CHECK_MISSING_HORSE_FIELDS',
+        'META_SELF_CHECK_MISSING_PAST_RACE_FIELDS',
+        'META_SELF_CHECK_HORSE_COUNT_MISMATCH',
+        'META_SELF_CHECK_SCRATCHED_COUNT_MISMATCH',
+        'META_SELF_CHECK_PAST_RACE_COUNT_MISMATCH'
+    ]) {
+        assert.ok(codes.includes(c), `Expected warning ${c}`);
+    }
+});
+
+await test('tools/build-bookmarklets.mjs --check exits 0', () => {
+    const res = spawnSync(process.execPath, [path.join(repoRoot, 'tools', 'build-bookmarklets.mjs'), '--check'], { encoding: 'utf8' });
+    assert.strictEqual(res.status, 0, res.stderr || res.stdout);
+});
+
+// 8. Part 3b normalization and atv_v2 tests
+const dummyV2Path = path.join(__dirname, 'fixtures', 'dummy_race_v2.json');
+const dummyV2 = JSON.parse(fs.readFileSync(dummyV2Path, 'utf8'));
+
+await test('atv_v2 fixture preserves all 87 fields and matches atv_v1 analysis results identically', () => {
+    const { window } = createContext(false);
+
+    // Field count & lossless conversion check
+    const converted = toPlain(window.convertAtvV1ToV2(clone(dummy)));
+    assert.deepStrictEqual(converted, dummyV2);
+    assert.strictEqual(Object.keys(dummy.Race).length, 23);
+    assert.strictEqual(Object.keys(dummyV2.race).length, 23);
+    assert.strictEqual(Object.keys(dummy.Horses[0]).length, 33);
+    assert.strictEqual(Object.keys(dummyV2.horses[0]).length, 33);
+    assert.strictEqual(Object.keys(dummy.Horses[0].H01_PastRaces[0]).length, 31);
+    assert.strictEqual(Object.keys(dummyV2.horses[0].pastRaces[0]).length, 31);
+
+    // Exact parity across strict / lenient / dynamicPace off / custom options
+    const optionSets = [
+        { strictness: 'strict' },
+        { strictness: 'lenient' },
+        { strictness: 'strict', useDynamicPace: false },
+        { ratios: ['01', '03', '05'], scoreProfile: { metrics: ['adjWeighted', 'centralATV'], ratios: ['01', '03', '05'], threshold: '1.00' } }
+    ];
+    for (const opts of optionSets) {
+        const resV1 = stripGeneratedAt(window.runAtvAnalysis(clone(dummy), opts));
+        const resV2 = stripGeneratedAt(window.runAtvAnalysis(clone(dummyV2), opts));
+        assert.strictEqual(resV1.meta.inputSchema, 'atv_v1');
+        assert.strictEqual(resV2.meta.inputSchema, 'atv_v2');
+        delete resV1.meta.inputSchema;
+        delete resV2.meta.inputSchema;
+        assert.deepStrictEqual(resV2, resV1);
+    }
+});
+
+await test('atv_v2 handles abnormal cases, 2yo needs_input, and meta.selfCheck warnings', () => {
+    const { window } = createContext(false);
+
+    // distance missing
+    const distMissing = clone(dummyV2);
+    distMissing.race.distance = null;
+    const dmStrict = window.runAtvAnalysis(distMissing, { strictness: 'strict' });
+    assert.strictEqual(dmStrict.status, 'error');
+    assert.ok(dmStrict.audit.errors.some(e => e.code === 'MISSING_RACE_DISTANCE'));
+    const dmLenient = window.runAtvAnalysis(distMissing, { strictness: 'lenient' });
+    assert.strictEqual(dmLenient.status, 'ok');
+    assert.ok(dmLenient.audit.warnings.some(w => w.code === 'MISSING_RACE_DISTANCE'));
+
+    // duplicate horseNo & horseCount mismatch
+    const warnCase = clone(dummyV2);
+    warnCase.race.horseCount = 9;
+    warnCase.horses[1].horseNo = 1;
+    const warnRes = window.runAtvAnalysis(warnCase, { strictness: 'strict' });
+    assert.strictEqual(warnRes.status, 'ok');
+    const warnCodes = warnRes.audit.warnings.map(w => w.code);
+    assert.ok(warnCodes.includes('HORSE_COUNT_MISMATCH'));
+    assert.ok(warnCodes.includes('DUPLICATE_HORSE_NO'));
+
+    // zero horses
+    const zero = clone(dummyV2);
+    zero.horses = [];
+    const zeroRes = window.runAtvAnalysis(zero, { strictness: 'lenient' });
+    assert.strictEqual(zeroRes.status, 'error');
+    assert.ok(zeroRes.audit.errors.some(e => e.code === 'NO_HORSES'));
+
+    // 2yo mixed week
+    const race2yo = clone(dummyV2);
+    race2yo.race.is2Yo = true;
+    race2yo.race.weekMonths = [9, 10];
+    race2yo.race.raceMonth = null;
+    const needs = window.runAtvAnalysis(race2yo);
+    assert.strictEqual(needs.status, 'needs_input');
+    assert.strictEqual(needs.needsInput.code, 'AMBIGUOUS_2YO_RACE_MONTH');
+    const resolved = window.runAtvAnalysis(race2yo, { raceMonthOverride: 10 });
+    assert.strictEqual(resolved.status, 'ok');
+    assert.strictEqual(resolved.target.raceMonth, 10);
+
+    // meta.selfCheck warnings on v2
+    const withBadMeta = clone(dummyV2);
+    withBadMeta.meta = {
+        extractedAt: '2026-12-19T07:55:00.000Z',
+        extractorVersion: 1,
+        pageKind: 'jra_pc',
+        sourceUrl: 'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111',
+        selfCheck: { horseCount: 5, scratchedCount: 1, pastRaceCount: 21, missingHorseFieldCount: 1, missingPastRaceFieldCount: 0 }
+    };
+    const metaRes = window.runAtvAnalysis(withBadMeta, { strictness: 'strict' });
+    assert.ok(metaRes.audit.warnings.some(w => w.code === 'META_SELF_CHECK_MISSING_HORSE_FIELDS'));
+});
+
+await test('main.js supports atv_v2 load/analyze/save keeping input format unchanged', async () => {
+    const { window, document, alerts, downloads } = createFullUiContext();
+    const capturedBlobs = [];
+    const origBlob = Blob;
+    // Save in v2 mode preserves schema: 'atv_v2' and uses identical filename rule
+    window.switchInputMode('json');
+    document.getElementById('dataInput').value = JSON.stringify(dummyV2);
+    await window.runAnalysis();
+    assert.deepStrictEqual(alerts, []);
+    assert.strictEqual(window.lastAnalysisResult.status, 'ok');
+    assert.strictEqual(window.lastAnalysisResult.meta.inputSchema, 'atv_v2');
+    assert.ok(document.getElementById('tableContainer').innerHTML.includes('アストラウィンド'));
+
+    window.saveProject();
+    assert.strictEqual(downloads.length, 1);
+    assert.strictEqual(downloads[0].download, 'ATV_東京_11R_ダミー特別_20260510.json');
+
+    // loadProject accepts v2 JSON
+    const event = { target: { files: [{ _content: JSON.stringify(dummyV2) }], value: 'v2' } };
+    window.loadProject(event);
+    assert.strictEqual(window.currentInputMode, 'json');
+    assert.strictEqual(JSON.parse(document.getElementById('dataInput').value).schema, 'atv_v2');
+    assert.strictEqual(window.lastAnalysisResult.meta.inputSchema, 'atv_v2');
+
+    // loadProject & saveProject still accept v1 JSON with Meta intact
+    const v1WithMeta = clone(dummy);
+    v1WithMeta.Meta = {
+        extractedAt: '2026-12-19T07:55:00.000Z',
+        extractorVersion: 1,
+        pageKind: 'jra_pc',
+        sourceUrl: 'https://race.netkeiba.com/race/newspaper.html?race_id=202605010111',
+        selfCheck: { horseCount: 5, scratchedCount: 1, pastRaceCount: 21, missingHorseFieldCount: 0, missingPastRaceFieldCount: 0 }
+    };
+    const eventV1 = { target: { files: [{ _content: JSON.stringify(v1WithMeta) }], value: 'v1' } };
+    window.loadProject(eventV1);
+    const reloadedV1 = JSON.parse(document.getElementById('dataInput').value);
+    assert.strictEqual(reloadedV1.Schema, 'atv_v1');
+    assert.deepStrictEqual(reloadedV1.Meta, v1WithMeta.Meta);
+    assert.strictEqual(window.lastAnalysisResult.meta.inputSchema, 'atv_v1');
+    assert.strictEqual(window.lastAnalysisResult.status, 'ok');
+    window.saveProject();
+    assert.strictEqual(downloads.length, 2);
+    assert.strictEqual(downloads[1].download, 'ATV_東京_11R_ダミー特別_20260510.json');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

@@ -474,7 +474,7 @@ window.detectPrefix = function(obj, pattern) {
     return '';
 };
 
-window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target, ratio) {
+window.processNormalizedPastRaces = function(pastRaces, baseWeight, age, target, ratio) {
     let pastRaceList = [];
     let validATVs = [];
     let localMax = 0;
@@ -482,15 +482,14 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
 
     for (let j = 0; j < list.length; j++) {
         let p = list[j];
-        let pp = window.detectPrefix(p, /^(H\d+_P\d+)_/);
-        if (!pp) continue;
+        if (!p || typeof p !== 'object' || p._invalidPrefix) continue;
 
-        let runIdx = p[pp + '_RunIndex'] || (j + 1);
+        let runIdx = p.runIndex || (j + 1);
         if (runIdx > localMax) localMax = runIdx;
 
-        let rDate = p[pp + '_RaceDate'] || "不明";
-        let pTrack = p[pp + '_TrackType'];
-        let pDist = p[pp + '_Distance'];
+        let rDate = p.raceDate || "不明";
+        let pTrack = p.trackType;
+        let pDist = p.distance;
         if (!pTrack || !pDist) continue;
 
         if (pTrack !== target.trackType) {
@@ -498,27 +497,27 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
             continue;
         }
 
-        let f3BackRaw = p[pp + '_Back3F'];
+        let f3BackRaw = p.back3F;
         let f3Back = (f3BackRaw !== null && f3BackRaw !== undefined) ? parseFloat(f3BackRaw) : NaN;
         if (isNaN(f3Back)) {
             pastRaceList.push({ idx: runIdx, date: rDate, valid: false, reason: "後3F欠損" });
             continue;
         }
 
-        let f3FrontRaw = p[pp + '_Front3F'];
+        let f3FrontRaw = p.front3F;
         let f3Front = (f3FrontRaw !== null && f3FrontRaw !== undefined) ? parseFloat(f3FrontRaw) : NaN;
         let f3FrontStr = isNaN(f3Front) ? "-" : f3Front.toFixed(1);
         let f3BackStr = f3Back.toFixed(1);
 
-        let pCond = p[pp + '_SurfaceCond'] || "良";
-        let pLoc = p[pp + '_Location'] || "不明";
-        let pWeightRaw = p[pp + '_CarriedWeight'];
+        let pCond = p.surfaceCond || "良";
+        let pLoc = p.location || "不明";
+        let pWeightRaw = p.carriedWeight;
         let pWeight = (pWeightRaw !== null && pWeightRaw !== undefined && !isNaN(parseFloat(pWeightRaw))) ? parseFloat(pWeightRaw) : baseWeight;
-        let isOuter = Boolean(p[pp + '_IsOuter']);
-        let pClassRank = p[pp + '_ClassRank'] || "F";
+        let isOuter = Boolean(p.isOuter);
+        let pClassRank = p.classRank || "F";
 
-        let horseCount = p[pp + '_HorseCount'] || 0;
-        let corners = Array.isArray(p[pp + '_Corners']) ? p[pp + '_Corners'] : [];
+        let horseCount = p.horseCount || 0;
+        let corners = Array.isArray(p.corners) ? p.corners : [];
         let posRatio = null;
         let hadLead = false;
         let corner4Pos = null;
@@ -537,7 +536,7 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
             hadLead = corners.some(pos => pos === 1);
         }
 
-        let finalRankRaw = p[pp + '_FinishRank'];
+        let finalRankRaw = p.finishRank;
         let finalRank = (finalRankRaw !== null && finalRankRaw !== undefined && !isNaN(parseInt(finalRankRaw, 10))) ? parseInt(finalRankRaw, 10) : null;
         let passedCount = (corner4Pos !== null && finalRank !== null) ? (corner4Pos - finalRank) : null;
 
@@ -556,7 +555,7 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
     return { pastRaces: pastRaceList, validATVs, localMax };
 };
 
-window.calculateATVFromStructured = function(horses, target, ratio, calcOptions) {
+window.calculateATVFromNormalized = function(horses, target, ratio, calcOptions) {
     let results = [];
     let maxRacesIdx = 0;
     let auditErrors = [];
@@ -578,23 +577,22 @@ window.calculateATVFromStructured = function(horses, target, ratio, calcOptions)
         let activeCount = 0;
         for (let i = 0; i < list.length; i++) {
             let h = list[i];
-            let hp = window.detectPrefix(h, /^(H\d+)_/);
-            if (!hp) continue;
-            if (h[hp + '_IsScratched']) continue;
+            if (!h || typeof h !== 'object' || h._invalidPrefix) continue;
+            if (h.isScratched) continue;
 
             activeCount++;
             let horseId = "h_" + String(i).padStart(2, '0');
-            let horseNoRaw = h[hp + '_HorseNo'];
+            let horseNoRaw = h.horseNo;
             let horseNo = (horseNoRaw !== null && horseNoRaw !== undefined && horseNoRaw !== "") ? String(horseNoRaw) : "-";
-            let horseName = h[hp + '_HorseName'] || "不明";
-            let age = (h[hp + '_Age'] !== null && h[hp + '_Age'] !== undefined) ? h[hp + '_Age'] : 4;
-            let baseWeight = (h[hp + '_CarriedWeight'] !== null && h[hp + '_CarriedWeight'] !== undefined) ? parseFloat(h[hp + '_CarriedWeight']) : 55.0;
-            let sex = h[hp + '_Sex'] || "牡";
-            let jockeyMark = h[hp + '_JockeyMark'] || "";
-            let intervalText = h[hp + '_RaceInterval'] || "";
-            let pastRacesInput = h[hp + '_PastRaces'] || [];
+            let horseName = h.horseName || "不明";
+            let age = (h.age !== null && h.age !== undefined) ? h.age : 4;
+            let baseWeight = (h.carriedWeight !== null && h.carriedWeight !== undefined) ? parseFloat(h.carriedWeight) : 55.0;
+            let sex = h.sex || "牡";
+            let jockeyMark = h.jockeyMark || "";
+            let intervalText = h.raceInterval || "";
+            let pastRacesInput = h.pastRaces || [];
 
-            let raceData = window.processStructuredPastRaces(pastRacesInput, baseWeight, age, target, ratio);
+            let raceData = window.processNormalizedPastRaces(pastRacesInput, baseWeight, age, target, ratio);
             if (raceData.localMax > maxRacesIdx) maxRacesIdx = raceData.localMax;
 
             let turfData = window.checkTurfSpecialist(raceData.validATVs, target);
@@ -662,7 +660,7 @@ window.calculateATVFromStructured = function(horses, target, ratio, calcOptions)
     };
 };
 
-window.analyzeRacePaceFromStructured = function(horses, target) {
+window.analyzeRacePaceFromNormalized = function(horses, target) {
     let totalHorses = 0;
     let nigeCount = 0;
     let senkoCount = 0;
@@ -677,16 +675,15 @@ window.analyzeRacePaceFromStructured = function(horses, target) {
     let list = Array.isArray(horses) ? horses : [];
     for (let i = 0; i < list.length; i++) {
         let h = list[i];
-        let hp = window.detectPrefix(h, /^(H\d+)_/);
-        if (!hp || h[hp + '_IsScratched']) continue;
+        if (!h || typeof h !== 'object' || h._invalidPrefix || h.isScratched) continue;
 
         totalHorses++;
-        let age = (h[hp + '_Age'] !== null && h[hp + '_Age'] !== undefined) ? h[hp + '_Age'] : 4;
-        let baseWeight = (h[hp + '_CarriedWeight'] !== null && h[hp + '_CarriedWeight'] !== undefined) ? parseFloat(h[hp + '_CarriedWeight']) : 55.0;
-        let pastRacesInput = h[hp + '_PastRaces'] || [];
+        let age = (h.age !== null && h.age !== undefined) ? h.age : 4;
+        let baseWeight = (h.carriedWeight !== null && h.carriedWeight !== undefined) ? parseFloat(h.carriedWeight) : 55.0;
+        let pastRacesInput = h.pastRaces || [];
 
         try {
-            let raceData = window.processStructuredPastRaces(pastRacesInput, baseWeight, age, dummyTarget, dummyRatio);
+            let raceData = window.processNormalizedPastRaces(pastRacesInput, baseWeight, age, dummyTarget, dummyRatio);
             let paceData = window.calcPaceAndStyle(raceData.validATVs);
             if (paceData.styleClass === 1) {
                 nigeCount++;
@@ -707,6 +704,60 @@ window.analyzeRacePaceFromStructured = function(horses, target) {
         pace = "HIGH";
     }
     return pace;
+};
+
+// Compatibility helpers converting prefixed atv_v1 structures to normalized internal objects
+window.toNormalizedPastRaceFromV1 = function(p) {
+    let pp = window.detectPrefix(p, /^(H\d+_P\d+)_/);
+    if (!pp) return { _invalidPrefix: true };
+    return {
+        runIndex: p[pp + '_RunIndex'],
+        raceDate: p[pp + '_RaceDate'],
+        trackType: p[pp + '_TrackType'],
+        distance: p[pp + '_Distance'],
+        back3F: p[pp + '_Back3F'],
+        front3F: p[pp + '_Front3F'],
+        surfaceCond: p[pp + '_SurfaceCond'],
+        location: p[pp + '_Location'],
+        carriedWeight: p[pp + '_CarriedWeight'],
+        isOuter: p[pp + '_IsOuter'],
+        classRank: p[pp + '_ClassRank'],
+        horseCount: p[pp + '_HorseCount'],
+        corners: p[pp + '_Corners'],
+        finishRank: p[pp + '_FinishRank']
+    };
+};
+
+window.toNormalizedHorseFromV1 = function(h) {
+    let hp = window.detectPrefix(h, /^(H\d+)_/);
+    if (!hp) return { _invalidPrefix: true };
+    let pastInput = Array.isArray(h[hp + '_PastRaces']) ? h[hp + '_PastRaces'] : [];
+    return {
+        isScratched: Boolean(h[hp + '_IsScratched']),
+        horseNo: h[hp + '_HorseNo'],
+        horseName: h[hp + '_HorseName'],
+        age: h[hp + '_Age'],
+        carriedWeight: h[hp + '_CarriedWeight'],
+        sex: h[hp + '_Sex'],
+        jockeyMark: h[hp + '_JockeyMark'],
+        raceInterval: h[hp + '_RaceInterval'],
+        pastRaces: pastInput.map(window.toNormalizedPastRaceFromV1)
+    };
+};
+
+window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target, ratio) {
+    let list = Array.isArray(pastRaces) ? pastRaces : [];
+    return window.processNormalizedPastRaces(list.map(window.toNormalizedPastRaceFromV1), baseWeight, age, target, ratio);
+};
+
+window.calculateATVFromStructured = function(horses, target, ratio, calcOptions) {
+    let list = Array.isArray(horses) ? horses : [];
+    return window.calculateATVFromNormalized(list.map(window.toNormalizedHorseFromV1), target, ratio, calcOptions);
+};
+
+window.analyzeRacePaceFromStructured = function(horses, target) {
+    let list = Array.isArray(horses) ? horses : [];
+    return window.analyzeRacePaceFromNormalized(list.map(window.toNormalizedHorseFromV1), target);
 };
 
 window.calculateATV = function(horseBlocks, validHorseNames, target, ratio) {

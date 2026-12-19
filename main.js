@@ -25,8 +25,16 @@ window.switchInputMode = function(mode) {
     if (jsonContainer) jsonContainer.classList.toggle('hidden-element', normalizedMode !== 'json');
 };
 
-window.isStructuredAtvData = function(obj) {
+window.isStructuredAtvV1 = function(obj) {
     return Boolean(obj && typeof obj === 'object' && obj.Schema === 'atv_v1' && obj.Race && Array.isArray(obj.Horses));
+};
+
+window.isStructuredAtvV2 = function(obj) {
+    return Boolean(obj && typeof obj === 'object' && obj.schema === 'atv_v2' && obj.race && Array.isArray(obj.horses));
+};
+
+window.isStructuredAtvData = function(obj) {
+    return window.isStructuredAtvV1(obj) || window.isStructuredAtvV2(obj);
 };
 
 window.isLegacyAtvData = function(obj) {
@@ -146,12 +154,18 @@ window.saveProject = function() {
         }
 
         outputData = parsed;
-        if (window.isStructuredAtvData(parsed)) {
+        if (window.isStructuredAtvV1(parsed)) {
             const race = parsed.Race;
             const dateStr = (race.RC_RaceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.RC_RaceDate))
                 ? race.RC_RaceDate.replace(/-/g, '')
                 : todayStr;
             fileName = window.buildProjectFileName(race.RC_Location, race.RC_RaceNo, race.RC_RaceName, dateStr);
+        } else if (window.isStructuredAtvV2(parsed)) {
+            const race = parsed.race;
+            const dateStr = (race.raceDate && /^\d{4}-\d{2}-\d{2}$/.test(race.raceDate))
+                ? race.raceDate.replace(/-/g, '')
+                : todayStr;
+            fileName = window.buildProjectFileName(race.location, race.raceNo, race.raceName, dateStr);
         } else if (window.isLegacyAtvData(parsed)) {
             const meta = window.extractLegacyFileMeta(parsed.d1_raw);
             fileName = window.buildProjectFileName(meta.location, meta.raceNo, meta.raceName, todayStr);
