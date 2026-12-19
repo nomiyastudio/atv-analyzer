@@ -195,10 +195,14 @@ window.processPastRaces = function(races, baseWeight, age, target, ratio) {
         let rDate = rDateMatch ? rDateMatch[1] : "不明";
 
         let isOuter = /(?:芝|ダ)\s*(?:外\s*\d+|\d+\s*m?\s*[\(（]?外)/.test(rText);
-        let rTrackMatch = rText.match(/(芝|ダ)(?:\s*(?:外|内))?\s*(\d+)/);
+        let rTrackMatch = rText.match(/(障|芝|ダ)(?:\s*(?:芝|ダート|ダ|外|内))?\s*(\d+)/);
         if (!rTrackMatch) continue;
         let pTrack = rTrackMatch[1];
         let pDist = parseInt(rTrackMatch[2], 10);
+        if (pTrack === "障") {
+            pastRaces.push({ idx: j, date: rDate, valid: false, reason: "障害戦" });
+            continue;
+        }
         if (pTrack !== target.trackType) {
             pastRaces.push({ idx: j, date: rDate, valid: false, reason: "馬場不一致" });
             continue;
@@ -491,6 +495,11 @@ window.processStructuredPastRaces = function(pastRaces, baseWeight, age, target,
         let pTrack = p[pp + '_TrackType'];
         let pDist = p[pp + '_Distance'];
         if (!pTrack || !pDist) continue;
+
+        if (pTrack === "障") {
+            pastRaceList.push({ idx: runIdx, date: rDate, valid: false, reason: "障害戦" });
+            continue;
+        }
 
         if (pTrack !== target.trackType) {
             pastRaceList.push({ idx: runIdx, date: rDate, valid: false, reason: "馬場不一致" });

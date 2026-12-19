@@ -142,10 +142,10 @@
         var mStart = data01Text.match(/(\d{1,2}:\d{2})発走/) || data01Text.match(/^(\d{1,2}:\d{2})(?:\s|$)/);
         var startTime = mStart ? mStart[1] : '';
 
-        var coursePartMatch = data01Text.match(/((?:芝|ダ|ダート)[^/]*)/);
+        var coursePartMatch = data01Text.match(/((?:障|芝|ダ|ダート)[^/]*)/);
         var coursePart = coursePartMatch ? norm(coursePartMatch[1]).replace(/\d+頭.*$/, '').trim() : data01Text;
 
-        var mDist = coursePart.match(/(芝|ダ|ダート)(?:\s*(?:外|内))?\s*(\d+)m/);
+        var mDist = coursePart.match(/(障|芝|ダ|ダート)(?:\s*(?:芝|ダート|ダ|外|内))?\s*(\d+)m/);
         var trackType = mDist ? mDist[1].replace('ダート', 'ダ') : '芝';
         var distance = mDist ? parseInt(mDist[2], 10) : 2000;
 
@@ -306,9 +306,10 @@
             var pClassRank = detectClassRank(pGradeLabel + ' ' + pRaceName + ' ' + pRaceCond) || 'F';
 
             var data09 = textOf(li, 'span.Data09');
-            var mTrack = data09.match(/(芝|ダ|ダート)(?:\s*(?:外|内))?\s*(\d+)/);
+            var mTrack = data09.match(/(障|芝|ダ|ダート)(?:\s*(?:芝|ダート|ダ|外|内))?\s*(\d+)/);
             var pTrackType = mTrack ? mTrack[1].replace('ダート', 'ダ') : '';
             var pDist = mTrack ? parseInt(mTrack[2], 10) : null;
+            var isJumpRace = (pTrackType === '障');
 
             var pCourseDetail = textOf(li, 'span.Data10');
             var pIsOuter = /外/.test(pCourseDetail) || /(?:芝|ダ)\s*外/.test(data09);
@@ -329,11 +330,11 @@
             var pBodyWeightDiff = mBwDiff ? parseInt(mBwDiff[1], 10) : null;
 
             var data19 = textOf(li, 'span.Data19');
-            var mF3f = data19.match(/(\d{2,3}\.\d)/);
+            var mF3f = isJumpRace ? null : data19.match(/(\d{2,3}\.\d)/);
             var pFront3F = mF3f ? parseFloat(mF3f[1]) : null;
 
             var data21 = textOf(li, 'span.Data21');
-            var mF3b = data21.match(/(\d{2,3}\.\d)/);
+            var mF3b = isJumpRace ? null : data21.match(/(\d{2,3}\.\d)/);
             var pBack3F = mF3b ? parseFloat(mF3b[1]) : null;
 
             var cornerEls = li.querySelectorAll('span.Data20 .Corner');

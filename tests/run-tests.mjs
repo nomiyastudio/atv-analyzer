@@ -749,5 +749,296 @@ test('ui escapeHtml: escapes HTML special chars and neutralizes XSS across rende
     assert.equal(w.renderValidationCardHTML(null), '');
 });
 
+// 6. 障害レース対応テスト（PC/SP抽出・長距離検証・計算スキップ・対象レースヘッダ）
+function runBookmarkletExtractWithDoc(urlStr, title, bodyChildren) {
+    const src = fs.readFileSync(bookmarkletSrcPath, 'utf8');
+    const startMarker = '/* === COMMON_EXTRACT_START === */';
+    const endMarker = '/* === COMMON_EXTRACT_END === */';
+    const s = src.indexOf(startMarker);
+    const e = src.indexOf(endMarker);
+    assert.ok(s !== -1 && e > s, 'COMMON_EXTRACT markers must exist in bookmarklet_src.js');
+    const extractCode = src.slice(s + startMarker.length, e);
+
+    const parsedUrl = new URL(urlStr);
+    const docRoot = makeEl({ tag: 'body', children: bodyChildren });
+    const documentObj = {
+        title,
+        querySelector: (sel) => docRoot.querySelector(sel),
+        querySelectorAll: (sel) => docRoot.querySelectorAll(sel)
+    };
+    const ctx = {
+        window: {},
+        document: documentObj,
+        location: {
+            href: parsedUrl.href,
+            hostname: parsedUrl.hostname,
+            search: parsedUrl.search,
+            hash: parsedUrl.hash
+        },
+        URL,
+        URLSearchParams,
+        Date,
+        Array,
+        Object,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        Math,
+        isNaN,
+        isFinite,
+        parseInt,
+        parseFloat,
+        encodeURIComponent
+    };
+    vm.createContext(ctx);
+    return vm.runInContext(`(function(){${extractCode}\nreturn extractAtvData();})()`, ctx);
+}
+
+test('bookmarklet PC: extracts jump past race (障3000 / 後14.0) with null 3F and zero warnings', () => {
+    const horses = [
+        buildHorseDl({
+            waku: '7',
+            horseNo: '13',
+            horseName: 'ジャクソン',
+            horseId: '2020100013',
+            sexAge: '牡6',
+            weight: '58.0',
+            jockey: '木幡初也',
+            pasts: [
+                buildPastLi({ date: '06/21 東京 1R', track: '障3000', f3f: '前----', f3b: '後14.0', weight: '57.0' }),
+                buildPastLi({ date: '03/22 中山 8R', track: 'ダ1800', f3f: '前38.7', f3b: '後39.1', weight: '58.0' })
+            ]
+        })
+    ];
+    const extracted = runBookmarkletExtractWithDoc(
+        'https://race.netkeiba.com/race/newspaper.html?race_id=202606050608',
+        '３歳以上１勝クラス 競馬新聞 | 2026年12月20日 中山8R レース情報(JRA) - netkeiba',
+        [
+            makeEl({
+                tag: 'div',
+                classes: ['RaceList_NameBox'],
+                children: [
+                    makeEl({ tag: 'div', classes: ['RaceNum'], text: '8R' }),
+                    makeEl({ tag: 'h1', classes: ['RaceName'], text: '3歳以上1勝クラス' }),
+                    makeEl({ tag: 'div', classes: ['RaceData01'], text: '13:40発走 / ダ1800m 右 / 予報 稍 / 直線：中向風' }),
+                    makeEl({ tag: 'div', classes: ['RaceData02'], text: '5回 中山 6日目 サラ系３歳以上 １勝クラス (混)[指] 定量 1頭' })
+                ]
+            }),
+            makeEl({ tag: 'div', classes: ['HorseList_Wrapper'], children: horses })
+        ]
+    );
+    const p0 = extracted.Horses[0].H13_PastRaces[0];
+    assert.equal(p0.H13_P01_TrackType, '障');
+    assert.equal(p0.H13_P01_Distance, 3000);
+    assert.equal(p0.H13_P01_Front3F, null);
+    assert.equal(p0.H13_P01_Back3F, null);
+    assert.equal(extracted.Meta.selfCheck.missingHorseFieldCount, 0);
+    assert.equal(extracted.Meta.selfCheck.missingPastRaceFieldCount, 0);
+    const res = validateAtvInput(extracted);
+    assertIssueShape(res);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.warnings.length, 0);
+});
+
+test('bookmarklet SP: extracts jump past race identically to PC DOM with zero warnings', () => {
+    const spPast0 = makeEl({
+        tag: 'li',
+        classes: ['Past', 'Ranking_9', 'PastLine'],
+        children: [
+            makeEl({ tag: 'span', classes: ['Data01'], text: '06/21 東京 1R' }),
+            makeEl({ tag: 'span', classes: ['Data02'], children: [makeEl({ tag: 'span', classes: ['RaceName'], children: [makeEl({ tag: 'a', text: '未勝利', attrs: { href: 'https://race.sp.netkeiba.com/modal/race.html?race_id=202605030601&from_race_id=202606050608' } })] })] }),
+            makeEl({ tag: 'span', classes: ['Data03'], text: '定量' }),
+            makeEl({ tag: 'span', classes: ['Data04'], text: '9' }),
+            makeEl({ tag: 'span', classes: ['Data05'], text: '14頭' }),
+            makeEl({ tag: 'span', classes: ['Data06'], text: '14番' }),
+            makeEl({ tag: 'span', classes: ['Data07'], text: '9人気' }),
+            makeEl({ tag: 'span', classes: ['Data09'], text: '障3000' }),
+            makeEl({ tag: 'span', classes: ['Data10'], text: '芝 ダート' }),
+            makeEl({ tag: 'span', classes: ['Data11'], text: '稍' }),
+            makeEl({ tag: 'span', classes: ['Data12'], text: '3:29.4' }),
+            makeEl({ tag: 'span', classes: ['Data13'], text: 'S' }),
+            makeEl({ tag: 'span', classes: ['Data14'], text: '小林凌大' }),
+            makeEl({ tag: 'span', classes: ['Data15'], text: '57.0' }),
+            makeEl({ tag: 'span', classes: ['Data16'], text: '540kg' }),
+            makeEl({ tag: 'span', classes: ['Data17'], text: '(+4)' }),
+            makeEl({ tag: 'span', classes: ['Data19'], text: '前----' }),
+            makeEl({ tag: 'span', classes: ['Data20'], children: [makeEl({ tag: 'span', classes: ['Corner'], text: '7' }), makeEl({ tag: 'span', classes: ['Corner'], text: '7' }), makeEl({ tag: 'span', classes: ['Corner'], text: '5' }), makeEl({ tag: 'span', classes: ['Corner'], text: '8' })] }),
+            makeEl({ tag: 'span', classes: ['Data21', 'RankData_4'], text: '後14.0' }),
+            makeEl({ tag: 'span', classes: ['Data22'], text: 'ブライトマン' }),
+            makeEl({ tag: 'span', classes: ['Data23'], text: '(3.2)' }),
+            makeEl({ tag: 'span', classes: ['Data24'], text: '中位一杯' })
+        ]
+    });
+    const spHorseDl = makeEl({
+        tag: 'dl',
+        classes: ['HorseList'],
+        children: [
+            makeEl({ tag: 'dt', classes: ['Waku7', 'orderfix'], text: '13' }),
+            makeEl({ tag: 'dt', classes: ['HorseName'], children: [makeEl({ tag: 'a', text: 'ジャクソン', attrs: { href: 'https://race.sp.netkeiba.com/modal/horse.html?race_id=202606050608&horse_id=2020100013&rf=newspaper_modal' } })] }),
+            makeEl({
+                tag: 'dd',
+                classes: ['Jockey'],
+                children: [
+                    makeEl({ tag: 'span', classes: ['Barei'], text: '牡6 鹿' }),
+                    makeEl({ tag: 'a', text: '木幡初也' }),
+                    makeEl({ tag: 'span', text: '1-0-2-10' }),
+                    makeEl({ tag: 'span', text: '58.0' })
+                ]
+            }),
+            makeEl({ tag: 'dd', classes: ['Past_Wrapper'], children: [makeEl({ tag: 'ul', classes: ['Past_Direction'], children: [spPast0] })] })
+        ]
+    });
+    const spExtracted = runBookmarkletExtractWithDoc(
+        'https://race.sp.netkeiba.com/race/newspaper.html?race_id=202606050608',
+        '３歳以上１勝クラス 競馬新聞 | 2026年12月20日 中山8R レース情報(JRA) - netkeiba.com',
+        [
+            makeEl({
+                tag: 'div',
+                classes: ['RaceList_NameBox'],
+                children: [
+                    makeEl({ tag: 'div', classes: ['Race_Num'], children: [makeEl({ tag: 'span', attrs: { id: 'kaisaiDate:20261220' }, text: '8R' })] }),
+                    makeEl({ tag: 'h1', classes: ['Race_Name'], text: '3歳以上1勝クラス' }),
+                    makeEl({ tag: 'div', classes: ['Race_Data'], text: '13:40 ダ1800m 右 1頭 予報 稍 中向風' })
+                ]
+            }),
+            makeEl({ tag: 'div', attrs: { id: 'CourseInfo' }, children: [makeEl({ tag: 'p', classes: ['Race_Info'], text: 'サラ系３歳以上１勝クラス(混)[指]定量本賞金：820、330、210、120、82万円' })] }),
+            makeEl({ tag: 'div', classes: ['RaceChangeMenu_Group'], children: [makeEl({ tag: 'div', classes: ['Change_Btn', 'Course'], text: '中山' })] }),
+            makeEl({ tag: 'div', classes: ['Change_Btn_DayWrap'], children: [makeEl({ tag: 'div', classes: ['Change_Day'], text: '12/20(日)' })] }),
+            makeEl({ tag: 'div', classes: ['HorseList_Wrapper'], children: [spHorseDl] })
+        ]
+    );
+    assert.equal(spExtracted.Meta.pageKind, 'jra_sp');
+    assert.equal(spExtracted.Race.RC_Location, '中山');
+    assert.equal(spExtracted.Race.RC_TrackType, 'ダ');
+    assert.equal(spExtracted.Race.RC_Distance, 1800);
+    assert.equal(spExtracted.Race.RC_ClassRank, 'E');
+    assert.equal(spExtracted.Race.RC_WeightRule, '定量');
+    assert.equal(spExtracted.Race.RC_RaceMonth, 12);
+    assert.equal(spExtracted.Horses[0].H13_WakuNo, 7);
+    assert.equal(spExtracted.Horses[0].H13_HorseNo, 13);
+    assert.equal(spExtracted.Horses[0].H13_HorseId, '2020100013');
+    const p0 = spExtracted.Horses[0].H13_PastRaces[0];
+    assert.equal(p0.H13_P01_PastRaceId, '202605030601');
+    assert.equal(p0.H13_P01_TrackType, '障');
+    assert.equal(p0.H13_P01_Distance, 3000);
+    assert.equal(p0.H13_P01_Front3F, null);
+    assert.equal(p0.H13_P01_Back3F, null);
+    assert.equal(spExtracted.Meta.selfCheck.missingHorseFieldCount, 0);
+    assert.equal(spExtracted.Meta.selfCheck.missingPastRaceFieldCount, 0);
+    const res = validateAtvInput(spExtracted);
+    assertIssueShape(res);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.warnings.length, 0);
+});
+
+test('validation: jump past race allows up to 4500m and warns above 4500m', () => {
+    const okData = deepClone(fixture);
+    const okPast = okData.Horses[0].H01_PastRaces[0];
+    okPast.H01_P01_TrackType = '障';
+    okPast.H01_P01_Distance = 4250;
+    okPast.H01_P01_Front3F = null;
+    okPast.H01_P01_Back3F = null;
+    const okRes = validateAtvInput(okData);
+    assertIssueShape(okRes);
+    assert.equal(okRes.errors.length, 0);
+    assert.equal(okRes.warnings.length, 0);
+
+    const ngData = deepClone(okData);
+    ngData.Horses[0].H01_PastRaces[0].H01_P01_Distance = 4600;
+    const ngRes = validateAtvInput(ngData);
+    assertIssueShape(ngRes);
+    assert.equal(ngRes.errors.length, 0);
+    assert.ok(ngRes.warnings.some(w => w.code === 'OUT_OF_RANGE_PAST_FIELD' && w.path.endsWith('H01_P01_Distance')));
+});
+
+test('calculator: jump past races are skipped as 障害戦 in both structured and legacy modes', () => {
+    const sb = createSandbox();
+    loadScript(sb.context, 'config.js');
+    loadScript(sb.context, 'course.js');
+    loadScript(sb.context, 'calculator.js');
+
+    const data = deepClone(fixture);
+    const p0 = data.Horses[0].H01_PastRaces[0];
+    p0.H01_P01_TrackType = '障';
+    p0.H01_P01_Distance = 3000;
+    p0.H01_P01_Front3F = null;
+    p0.H01_P01_Back3F = null;
+
+    const target = {
+        distance: data.Race.RC_Distance,
+        trackType: data.Race.RC_TrackType,
+        location: data.Race.RC_Location,
+        weightRule: data.Race.RC_WeightRule,
+        trackDetail: data.Race.RC_TrackDetail,
+        raceName: data.Race.RC_RaceName,
+        classRank: data.Race.RC_ClassRank,
+        is2yo: false,
+        raceMonth: data.Race.RC_RaceMonth
+    };
+    const ratio = { f: 0.2, b: 0.8, id: '02' };
+
+    const structuredRes = sb.windowObj.calculateATVFromStructured(data.Horses, target, ratio);
+    const h0 = structuredRes.results[0];
+    const skippedStructured = h0.pastRaces.find(r => r.idx === 1);
+    assert.ok(skippedStructured);
+    assert.equal(skippedStructured.valid, false);
+    assert.equal(skippedStructured.reason, '障害戦');
+    assert.ok(!h0.validATVs.some(r => r.idx === 1));
+
+    const legacyRaces = [
+        'header',
+        '06/21 東京 1R 未勝利 障3000 芝 ダート 稍 57.0 540kg 前 ---- 7 7 5 8 後 14.0'
+    ];
+    const legacyRes = sb.windowObj.processPastRaces(legacyRaces, 58.0, 6, { ...target, trackType: 'ダ' }, ratio);
+    assert.equal(legacyRes.pastRaces.length, 1);
+    assert.equal(legacyRes.pastRaces[0].valid, false);
+    assert.equal(legacyRes.pastRaces[0].reason, '障害戦');
+    assert.equal(legacyRes.validATVs.length, 0);
+});
+
+test('bookmarklet race header: PC and SP jump race headers extract 障3000 instead of falling back to 芝2000', () => {
+    const pcJump = runBookmarkletExtractWithDoc(
+        'https://race.netkeiba.com/race/newspaper.html?race_id=202605030601',
+        '３歳以上障害未勝利 競馬新聞 | 2026年6月21日 東京1R レース情報(JRA) - netkeiba',
+        [
+            makeEl({
+                tag: 'div',
+                classes: ['RaceList_NameBox'],
+                children: [
+                    makeEl({ tag: 'div', classes: ['RaceNum'], text: '1R' }),
+                    makeEl({ tag: 'h1', classes: ['RaceName'], text: '3歳以上障害未勝利' }),
+                    makeEl({ tag: 'div', classes: ['RaceData01'], text: '10:05発走 / 障3000m 芝 ダート / 稍 不' }),
+                    makeEl({ tag: 'div', classes: ['RaceData02'], text: '3回 東京 6日目 障害３歳以上 未勝利 (混) 定量 1頭' })
+                ]
+            }),
+            makeEl({ tag: 'div', classes: ['HorseList_Wrapper'], children: [buildHorseDl()] })
+        ]
+    );
+    assert.equal(pcJump.Race.RC_TrackType, '障');
+    assert.equal(pcJump.Race.RC_Distance, 3000);
+
+    const spJump = runBookmarkletExtractWithDoc(
+        'https://race.sp.netkeiba.com/race/newspaper.html?race_id=202605030601',
+        '３歳以上障害未勝利 競馬新聞 | 2026年6月21日 東京1R レース情報(JRA) - netkeiba.com',
+        [
+            makeEl({
+                tag: 'div',
+                classes: ['RaceList_NameBox'],
+                children: [
+                    makeEl({ tag: 'div', classes: ['Race_Num'], children: [makeEl({ tag: 'span', attrs: { id: 'kaisaiDate:20260621' }, text: '1R' })] }),
+                    makeEl({ tag: 'h1', classes: ['Race_Name'], text: '3歳以上障害未勝利' }),
+                    makeEl({ tag: 'div', classes: ['Race_Data'], text: '10:05 障3000m 芝 ダート 1頭 稍 不' })
+                ]
+            }),
+            makeEl({ tag: 'div', attrs: { id: 'CourseInfo' }, children: [makeEl({ tag: 'p', classes: ['Race_Info'], text: '障害３歳以上未勝利(混)定量本賞金：840、340、210、130、84万円' })] }),
+            makeEl({ tag: 'div', classes: ['Change_Btn_DayWrap'], children: [makeEl({ tag: 'div', classes: ['Change_Day'], text: '6/21(日)' })] }),
+            makeEl({ tag: 'div', classes: ['HorseList_Wrapper'], children: [buildHorseDl({ waku: '1', horseNo: '1' })] })
+        ]
+    );
+    assert.equal(spJump.Race.RC_TrackType, '障');
+    assert.equal(spJump.Race.RC_Distance, 3000);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

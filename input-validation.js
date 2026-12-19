@@ -245,7 +245,8 @@ window.validateAtvInput = function(input) {
                 addIssue('warning', 'MISSING_PAST_FIELD', `${pPath} の距離 (Distance) が欠落しています。`, `${pPath}.${lookupPrefix}_Distance`);
             } else {
                 const dist = Number(distRaw);
-                if (!Number.isFinite(dist) || dist < 800 || dist > 4000) {
+                const maxPastDist = (trackType === '障') ? 4500 : 4000;
+                if (!Number.isFinite(dist) || dist < 800 || dist > maxPastDist) {
                     addIssue('warning', 'OUT_OF_RANGE_PAST_FIELD', `${pPath} の距離 (Distance) が範囲外です（値: ${String(distRaw)}）。`, `${pPath}.${lookupPrefix}_Distance`);
                 }
             }
