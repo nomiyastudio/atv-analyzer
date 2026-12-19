@@ -1,3 +1,13 @@
+window.escapeHtml = function(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+};
+
 window.getWakuColor = function(horseNo, totalHorses) {
     let no = parseInt(horseNo, 10);
     let waku = 0;
@@ -112,9 +122,9 @@ window.renderSummaryBlockHTML = function(target, hasAuditIssues, weightText, pac
         <div class="summary-block">
             <h3>レース条件</h3>
             <div class="cond-container">
-                <span><b>条件:</b> ${target.distance}m / ${target.trackType}</span>
-                <span><b>基準斤量:</b> ${weightText} / ${target.location}</span>
-                <button class="action-btn btn-pace-toggle ${paceBtnClass}" onclick="window.togglePaceMode()" title="${paceTitle}">${paceBtnText}</button>
+                <span><b>条件:</b> ${window.escapeHtml(target.distance)}m / ${window.escapeHtml(target.trackType)}</span>
+                <span><b>基準斤量:</b> ${window.escapeHtml(weightText)} / ${window.escapeHtml(target.location)}</span>
+                <button class="action-btn btn-pace-toggle ${paceBtnClass}" onclick="window.togglePaceMode()" title="${window.escapeHtml(paceTitle)}">${window.escapeHtml(paceBtnText)}</button>
             </div>
         </div>
     `;
@@ -146,10 +156,10 @@ window.renderPaceBlockHTML = function(target) {
                 let textCol = window.getTextColor(rgb);
                 let borderCol = window.rgbToHex(window.darken(rgb));
                 let wColor = window.getWakuColor(h.horseNo, totalHorses);
-                let wakuBadge = `<span class="waku-badge-ui" style="background-color:${wColor.bg}; color:${wColor.text}; border-color:${wColor.border};">${h.horseNo}</span>`;
-                paceHtml += `<li class="pace-horse-item" title="${h.horseNo}. ${h.horseName}">
+                let wakuBadge = `<span class="waku-badge-ui" style="background-color:${wColor.bg}; color:${wColor.text}; border-color:${wColor.border};">${window.escapeHtml(h.horseNo)}</span>`;
+                paceHtml += `<li class="pace-horse-item" title="${window.escapeHtml(h.horseNo)}. ${window.escapeHtml(h.horseName)}">
                     ${wakuBadge}
-                    <span class="pace-horse-name" style="background-color:${hex}; color:${textCol}; border-color:${borderCol};">${h.horseName}</span>
+                    <span class="pace-horse-name" style="background-color:${hex}; color:${textCol}; border-color:${borderCol};">${window.escapeHtml(h.horseName)}</span>
                 </li>`;
             });
         }
@@ -274,8 +284,11 @@ window.sortHorseResults = function(res, sortType, globalSortDirection) {
 };
 
 window.formatAtvDetail = function(race, target) {
-    let locStr = race.pLoc === target.location ? `<span class="match-highlight">${race.pLoc}</span>` : race.pLoc;
-    let distStr = race.pDist === target.distance ? `<span class="match-highlight">${race.pTrack}${race.pDist}m</span>` : `${race.pTrack}${race.pDist}m`;
+    let escapedLoc = window.escapeHtml(race.pLoc);
+    let escapedTrack = window.escapeHtml(race.pTrack);
+    let escapedDist = window.escapeHtml(race.pDist);
+    let locStr = race.pLoc === target.location ? `<span class="match-highlight">${escapedLoc}</span>` : escapedLoc;
+    let distStr = race.pDist === target.distance ? `<span class="match-highlight">${escapedTrack}${escapedDist}m</span>` : `${escapedTrack}${escapedDist}m`;
     let limitMark = race.isLimited ? `<span style="color:#e74c3c; font-size:10px; font-weight:bold; margin-left:2px;">[限]</span>` : "";
     
     let passedMark = "";
@@ -293,7 +306,7 @@ window.formatAtvDetail = function(race, target) {
             <span style="font-weight:bold; font-size:14px; color:var(--primary-color);">${race.atv.toFixed(2)}${limitMark}</span>
             <span style="font-size:10px; color:#888;">${isNaN(parseFloat(race.f3b)) ? "-" : parseFloat(race.f3b).toFixed(1)}</span>
         </div>
-        <span style="font-size:10px; color:#666;">${race.date} ${locStr} ${race.pWeight.toFixed(1)}kg<br>${race.pCond} ${distStr}${passedMark}</span>`;
+        <span style="font-size:10px; color:#666;">${window.escapeHtml(race.date)} ${locStr} ${race.pWeight.toFixed(1)}kg<br>${window.escapeHtml(race.pCond)} ${distStr}${passedMark}</span>`;
 };
 
 window.renderAvgRanking = function(ratioId) {
@@ -399,8 +412,8 @@ window.renderAvgRanking = function(ratioId) {
         let paceTdClass = isPaceSetter ? "pace-td-setter" : "pace-td-normal";
         html += `<tr>
             <td class="waku-cell-box" style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border-color:${wakuColor.border};">${wakuColor.waku}</td>
-            <td class="umaban-cell-box ${sortType === 'horseNo' ? 'font-weight-bold' : ''}">${h.horseNo}</td>
-            <td class="align-left">${h.horseName}${exceptionMark}</td>
+            <td class="umaban-cell-box ${sortType === 'horseNo' ? 'font-weight-bold' : ''}">${window.escapeHtml(h.horseNo)}</td>
+            <td class="align-left">${window.escapeHtml(h.horseName)}${exceptionMark}</td>
             <td class="weight-cell-box"><span class="${weightClass}">${h.currentWeight.toFixed(1)}</span></td>
             <td>${h.intervalHtml}</td>
             <td class="${paceTdClass}">
@@ -408,7 +421,7 @@ window.renderAvgRanking = function(ratioId) {
                 `
                 <div class="pace-badge-wrapper">
                     <div class="pace-text-area">
-                        <span class="pace-style-name">${h.styleName}</span>
+                        <span class="pace-style-name">${window.escapeHtml(h.styleName)}</span>
                         <span class="pace-pct-text">${(h.avgPosRatio * 100).toFixed(0)}%</span>
                     </div>
                     <div class="pace-gauge-v">
@@ -471,7 +484,7 @@ window.renderAvgRanking = function(ratioId) {
                 
                 html += `<td ${bgCls}>${window.formatAtvDetail(race, data.target)}</td>`;
             } else {
-                html += `<td>${race ? `<span class="skip-text">除外<br>(${race.reason})</span>` : "-"}</td>`;
+                html += `<td>${race ? `<span class="skip-text">除外<br>(${window.escapeHtml(race.reason)})</span>` : "-"}</td>`;
             }
         }
         html += `</tr>`;
@@ -487,7 +500,7 @@ window.renderDetailedLog = function(ratioId) {
     let logHtml = `<div class="table-responsive"><table class="log-table"><tr><th>走</th><th>日付</th><th>判定</th><th>前3F</th><th>後3F</th><th>距離補正<br>(distMod)</th><th>馬場補正<br>(surfMod)</th><th>斤量補正<br>(wghtMod)</th><th>場所補正<br>(locMod)</th><th>クラス補正<br>(classMod)</th><th>条件補正<br>(condMod)</th><th class="log-th-ratio">ATV(0.0)</th><th class="log-th-ratio">ATV(0.1)</th><th class="log-th-ratio">ATV(0.2)</th><th class="log-th-ratio">ATV(0.3)</th><th class="log-th-ratio">ATV(0.4)</th><th class="log-th-ratio">ATV(0.5)</th></tr>`;
     
     originalResults.forEach(h => {
-        logHtml += `<tr><td colspan="17" class="align-left log-horse-title">(${h.horseNo}) ${h.horseName}</td></tr>`;
+        logHtml += `<tr><td colspan="17" class="align-left log-horse-title">(${window.escapeHtml(h.horseNo)}) ${window.escapeHtml(h.horseName)}</td></tr>`;
         h.pastRaces.forEach(r => {
             if (r.valid) {
                 let getAtv = (id) => { 
@@ -497,8 +510,8 @@ window.renderDetailedLog = function(ratioId) {
                 };
                 
                 logHtml += `<tr>
-                    <td>${r.idx}走</td>
-                    <td>${r.date}</td>
+                    <td>${window.escapeHtml(r.idx)}走</td>
+                    <td>${window.escapeHtml(r.date)}</td>
                     <td class="success">✓</td>
                     <td>${isNaN(parseFloat(r.f3f)) ? "-" : parseFloat(r.f3f).toFixed(1)}</td>
                     <td>${isNaN(parseFloat(r.f3b)) ? "-" : parseFloat(r.f3b).toFixed(1)}</td>
@@ -516,7 +529,7 @@ window.renderDetailedLog = function(ratioId) {
                     <td class="log-atv-bold">${getAtv('05')}</td>
                 </tr>`;
             } else {
-                logHtml += `<tr><td>${r.idx}走</td><td>${r.date}</td><td class="error">×</td><td colspan="14" class="align-left">スキップ: ${r.reason}</td></tr>`;
+                logHtml += `<tr><td>${window.escapeHtml(r.idx)}走</td><td>${window.escapeHtml(r.date)}</td><td class="error">×</td><td colspan="14" class="align-left">スキップ: ${window.escapeHtml(r.reason)}</td></tr>`;
             }
         });
     });
@@ -572,14 +585,14 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
 
     metrics.forEach(m => {
         let label = metricLabels[m] || m;
-        html += `<th colspan="${selectedRatios.length + 1}" class="metric-header" style="text-align:center;">${label}</th>`;
+        html += `<th colspan="${selectedRatios.length + 1}" class="metric-header" style="text-align:center;">${window.escapeHtml(label)}</th>`;
     });
     html += `</tr><tr>`;
 
     metrics.forEach(m => {
         html += `<th class="col-subtotal" style="text-align:center;">小計</th>`;
         selectedRatios.forEach(r => {
-            html += `<th class="col-score-ratio" style="text-align:center;">${ratioLabels[r]}</th>`;
+            html += `<th class="col-score-ratio" style="text-align:center;">${window.escapeHtml(ratioLabels[r])}</th>`;
         });
     });
     html += `</tr>`;
@@ -601,9 +614,9 @@ window.renderScoreResultTable = function(sortedScores, selectedRatios, metrics, 
         html += `<tr>
             <td style="font-weight:bold; color:#555; text-align:center;">${h.totalScore >= 0 ? rank : '-'}</td>
             <td style="background-color:${wakuColor.bg}; color:${wakuColor.text}; border:1px solid ${wakuColor.border}; font-weight:bold; text-align:center;">${wakuColor.waku}</td>
-            <td style="font-weight:bold; text-align:center;">${h.horseNo}</td>
-            <td class="align-left" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${h.horseName}</td>
-            <td style="color:${paceColor}; font-weight:bold; text-align:center;">${paceText}</td>
+            <td style="font-weight:bold; text-align:center;">${window.escapeHtml(h.horseNo)}</td>
+            <td class="align-left" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${window.escapeHtml(h.horseName)}</td>
+            <td style="color:${paceColor}; font-weight:bold; text-align:center;">${window.escapeHtml(paceText)}</td>
             <td style="font-weight:bold; font-size:15px; color:var(--primary-color); background:#fbfcfc; text-align:center;">${h.totalScore.toFixed(0)}</td>`;
         
         metrics.forEach(m => {
@@ -685,7 +698,7 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
 
         if (allAuditErrors && allAuditErrors.length > 0) {
             allAuditErrors.forEach(err => {
-                errorListHtml += `<li>${err}</li>`;
+                errorListHtml += `<li>${window.escapeHtml(err)}</li>`;
             });
         } else {
             errorListHtml = `<li>抽出または計算処理に致命的なエラーが検出されました。</li>`;
@@ -698,7 +711,7 @@ window.renderUI = function(target, hasAuditIssues, allAuditErrors) {
                     <p class="stop-msg-main">システム検証で問題が検出されたため、解析結果の表示を停止しています。</p>
                     
                     <div class="audit-error-card">
-                        <div class="error-first">⚠️ 解析停止の原因: ${firstErrorText}</div>
+                        <div class="error-first">⚠️ 解析停止の原因: ${window.escapeHtml(firstErrorText)}</div>
                         <details>
                             <summary>すべての検出エラー（全 ${allAuditErrors ? allAuditErrors.length : 0} 件）を確認する</summary>
                             <ul class="error-list">
